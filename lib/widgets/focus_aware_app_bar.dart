@@ -7,6 +7,8 @@ import '../providers/network_service.dart';
 import '../providers/settings_service.dart';
 import 'app_bar_focus_ring.dart';
 import 'daily_wifi_usage_widget.dart';
+import 'lights_panel.dart';
+import 'weather_label.dart';
 import 'date_time_widget.dart';
 import 'network_widget.dart';
 
@@ -137,10 +139,12 @@ class FocusAwareAppBarState extends State<FocusAwareAppBar>
                   ? const DailyWifiUsageWidget()
                   : const SizedBox.shrink(),
               ),
+              const LightsButton(),
             ],
           ),
           // Right side: Date/Time only
           actions: [
+            const WeatherLabel(),
             Padding(
               padding: const EdgeInsets.only(left: 16, right: 32),
               child: Selector<SettingsService,

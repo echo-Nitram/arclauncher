@@ -219,3 +219,7 @@ If you enjoy using Arc Launcher and would like to support its ongoing developmen
 - **[Arc Launcher](https://github.com/meddouribadis/arclauncher)** by [meddouribadis](https://github.com/meddouribadis)
 
 ---
+
+### Data
+
+Weather data by [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

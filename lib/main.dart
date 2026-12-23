@@ -20,6 +20,8 @@ import 'dart:async';
 
 import 'package:arclauncher/database.dart';
 import 'package:arclauncher/flauncher_channel.dart';
+import 'package:arclauncher/providers/hub_service.dart';
+import 'package:arclauncher/providers/weather_service.dart';
 import 'package:arclauncher/providers/apps_service.dart';
 import 'package:arclauncher/providers/clock_service.dart';
 import 'package:arclauncher/providers/launcher_state.dart';
@@ -72,6 +74,8 @@ Future<void> main() async {
             },
             lazy: false
         ),
+        ChangeNotifierProvider<WeatherService?>(create: (_) => WeatherService()),
+        ChangeNotifierProvider<HubService?>(create: (_) => HubService(sharedPreferences)),
       ],
       child: FLauncherApp()
     )

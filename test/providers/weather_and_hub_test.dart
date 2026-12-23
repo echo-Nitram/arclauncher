@@ -1,0 +1,196 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:arclauncher/providers/hub_service.dart';
+import 'package:arclauncher/providers/weather_service.dart';
+import 'package:arclauncher/widgets/lights_panel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Behaves like the real hub: commands change the state it reports.
+class _FakeHub {
+  final Map<String, Map<String, dynamic>> lamps = {
+    'a': {'name': 'Mesa', 'on': null, 'brightness': null, 'error': 'Unable to discover'},
+    'b': {'name': 'Sillón', 'on': true, 'brightness': 50, 'error': null},
+    'c': {'name': 'Cabecera', 'on': false, 'brightness': 12, 'error': null},
+  };
+  final List<String> commands = [];
+  final List<String> hosts = [];
+  bool up = true;
+  bool rejects = false;
+
+  late final client = MockClient((request) async {
+    hosts.add(request.url.host);
+    if (!up) throw http.ClientException('down');
+    if (request.method == 'GET') {
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'devices': [
+              for (final e in lamps.entries)
+                {'id': e.key, 'name': e.value['name'], 'type': 'light', 'status': e.value},
+              {'id': 'tv', 'name': 'TV', 'type': 'chromecast', 'status': {}},
+            ],
+          }),
+        ),
+        200,
+      );
+    }
+    final parts = request.url.pathSegments;
+    commands.add('${parts[2]} ${parts[3]} ${request.body}');
+    if (rejects) return http.Response('', 500);
+    final body = jsonDecode(request.body) as Map;
+    if (parts[3] == 'power') lamps[parts[2]]!['on'] = body['on'];
+    if (parts[3] == 'brightness') lamps[parts[2]]!['brightness'] = body['level'];
+    return http.Response('{"ok":true}', 200);
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<HubService> connect(WidgetTester tester, _FakeHub fake, {String? saved = '10.0.0.2', String? found}) async {
+    SharedPreferences.setMockInitialValues({if (saved != null) 'hub_host': saved});
+    final preferences = await SharedPreferences.getInstance();
+    final hub = HubService(preferences, client: fake.client, search: () async => found);
+    await tester.pump(const Duration(milliseconds: 50));
+    return hub;
+  }
+
+  Future<void> pumpPanel(WidgetTester tester, HubService hub) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(alignment: Alignment.centerRight, child: LightsPanel(hub: hub)),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  group('weather', () {
+    Map<String, dynamic> body(double now, double max) => {
+      'current': {'temperature_2m': now, 'weather_code': 2, 'is_day': 1},
+      'daily': {
+        'temperature_2m_max': [max],
+      },
+    };
+
+    test('rounds and never shows a maximum below the current temperature', () {
+      expect(Weather.fromJson(body(25.1, 25.7)).maximum, 26);
+      expect(Weather.fromJson(body(28.4, 25.7)).maximum, 28);
+    });
+
+    testWidgets('hides old data and keeps working after a failure', (tester) async {
+      var now = DateTime(2026, 12, 23, 10);
+      var fail = false;
+      final service = WeatherService(
+        now: () => now,
+        client: MockClient((_) async => fail ? http.Response('', 500) : http.Response(jsonEncode(body(20, 25)), 200)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(service.weather!.temperature, 20);
+
+      fail = true;
+      await tester.pump(WeatherService.refreshInterval);
+      expect(service.weather, isNotNull);
+      now = now.add(WeatherService.maxAge);
+      expect(service.weather, isNull);
+
+      fail = false;
+      await tester.pump(WeatherService.retryInterval);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(service.weather, isNotNull);
+      service.dispose();
+    });
+  });
+
+  group('hub', () {
+    testWidgets('reads only the lights and tells which do not answer', (tester) async {
+      final hub = await connect(tester, _FakeHub());
+      expect(hub.lights.map((l) => l.name), ['Mesa', 'Sillón', 'Cabecera']);
+      expect(hub.lights.first.reachable, isFalse);
+      expect(hub.lightsOn, 1);
+      hub.dispose();
+    });
+
+    testWidgets('searches the network and remembers the address', (tester) async {
+      final fake = _FakeHub();
+      final hub = await connect(tester, fake, saved: null, found: '10.0.0.9');
+      expect(hub.connected, isTrue);
+      expect(fake.hosts, everyElement('10.0.0.9'));
+      expect((await SharedPreferences.getInstance()).getString('hub_host'), '10.0.0.9');
+      hub.dispose();
+    });
+
+    testWidgets('sends only the last brightness', (tester) async {
+      final fake = _FakeHub();
+      final hub = await connect(tester, fake);
+      for (var i = 0; i < 3; i++) {
+        hub.changeBrightness(hub.lights[1], 10);
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fake.commands, ['b brightness {"level":80}']);
+      expect(hub.lights[1].brightness, 80);
+      hub.dispose();
+    });
+
+    testWidgets('goes back to the real state when a command fails', (tester) async {
+      final fake = _FakeHub()..rejects = true;
+      final hub = await connect(tester, fake);
+      unawaited(hub.toggle(hub.lights[2]));
+      expect(hub.lights[2].on, isTrue);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(hub.lights[2].on, isFalse);
+      expect(hub.failed, isTrue);
+      hub.dispose();
+    });
+  });
+
+  group('panel', () {
+    testWidgets('is handled with the remote', (tester) async {
+      final fake = _FakeHub();
+      final hub = await connect(tester, fake);
+      await pumpPanel(tester, hub);
+
+      // Sillón is the first reachable one.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(fake.commands, ['b brightness {"level":60}', 'c power {"on":true}']);
+
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(fake.commands.skip(2), ['b power {"on":false}', 'c power {"on":false}']);
+      expect(find.text('Not reachable'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      hub.dispose();
+    });
+
+    testWidgets('offers to search again without a hub', (tester) async {
+      final fake = _FakeHub()..up = false;
+      final hub = await connect(tester, fake);
+      await pumpPanel(tester, hub);
+      expect(find.textContaining('not found'), findsOneWidget);
+
+      fake.up = true;
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Sillón'), findsOneWidget);
+      hub.dispose();
+    });
+  });
+}
