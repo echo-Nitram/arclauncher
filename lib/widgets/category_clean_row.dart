@@ -26,6 +26,13 @@ import 'package:provider/provider.dart';
 import '../models/app.dart';
 import '../models/category.dart';
 
+/// Most apps the dock shows before the cards become too small to read.
+const kMaxDockColumns = 10;
+
+/// Number of dock columns: it grows with the favorites instead of dropping
+/// the ones that do not fit in the default column count.
+int dockColumnCount(int applicationsCount) => applicationsCount.clamp(Category.ColumnsCount, kMaxDockColumns);
+
 class CategoryCleanRow extends StatelessWidget
 {
   final Category category;
@@ -54,12 +61,13 @@ class CategoryCleanRow extends StatelessWidget
     else {
       categoryContent = LayoutBuilder(
         builder: (context, constraints) {
-          final rowHeight = appCardRowExtentFromContentWidth(constraints.maxWidth)
+          final columnCount = dockColumnCount(applications.length);
+          final rowHeight = appCardRowExtentFromContentWidth(constraints.maxWidth, columnCount: columnCount)
               + (showAppNames ? kAppNameLabelHeight : 0);
           return SizedBox(
             height: rowHeight,
             child: Row(
-              children: List.generate(Category.ColumnsCount, (index) {
+              children: List.generate(columnCount, (index) {
                 if (index < applications.length) {
                   return Expanded(
                     child: Padding(

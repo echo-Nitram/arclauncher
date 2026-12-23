@@ -33,6 +33,7 @@ import 'package:arclauncher/providers/watch_next_service.dart';
 import 'package:arclauncher/widgets/application_info_panel.dart';
 import 'package:arclauncher/widgets/apps_grid.dart';
 import 'package:arclauncher/widgets/cached_blur_backdrop.dart';
+import 'package:arclauncher/widgets/category_clean_row.dart';
 import 'package:arclauncher/widgets/category_row.dart';
 import 'package:arclauncher/widgets/settings/settings_panel.dart';
 import 'package:arclauncher/widgets/settings/settings_panel_page.dart';
@@ -545,6 +546,52 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(findAppCard("me.efesser.tv1"), findsOneWidget);
     }
+  });
+  group("Dock", () {
+    AppsService mkDockApps(int count) {
+      final appsService = mkAppService();
+      when(appsService.categoriesWithApps).thenReturn([
+        CategoryWithApps(fakeCategory(name: "Favorites", order: 0, type: CategoryType.row), [
+          for (var i = 1; i <= count; i++)
+            fakeApp(packageName: "me.efesser.fav$i", name: "Fav $i", version: "1.0.0"),
+        ]),
+      ]);
+      return appsService;
+    }
+
+    testWidgets("shows every favorite when there are more than six", (tester) async {
+      await _pumpWidgetWith(tester, mkDockApps(7));
+
+      final dockWidth = tester.getSize(find.byType(CategoryCleanRow)).width;
+      for (var i = 1; i <= 7; i++) {
+        expect(findAppCard("me.efesser.fav$i"), findsOneWidget);
+        expect(tester.getSize(findAppCard("me.efesser.fav$i")).width, closeTo(dockWidth / 7 - 24, 0.5));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("reaches the seventh favorite with the remote", (tester) async {
+      await _pumpWidgetWith(tester, mkDockApps(7));
+
+      for (var i = 0; i < 6; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        // The focus highlight animation repeats, so the tree never settles.
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      expect(isAppCardFocused(tester, "me.efesser.fav7"), isTrue);
+    });
+
+    testWidgets("keeps six columns when there are fewer favorites", (tester) async {
+      await _pumpWidgetWith(tester, mkDockApps(3));
+
+      final dockWidth = tester.getSize(find.byType(CategoryCleanRow)).width;
+      expect(tester.getSize(findAppCard("me.efesser.fav1")).width, closeTo(dockWidth / 6 - 24, 0.5));
+    });
+
+    test("grows up to the maximum number of columns", () {
+      expect([0, 6, 7, 10, 14].map(dockColumnCount), [6, 6, 7, 10, 10]);
+    });
   });
 }
 
