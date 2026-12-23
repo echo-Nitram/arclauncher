@@ -66,7 +66,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.omeda.arc"
+        applicationId "com.echonitram.milauncher"
         compileSdk 36
         minSdkVersion flutter.minSdkVersion
         targetSdk 35

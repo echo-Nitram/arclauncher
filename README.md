@@ -1,3 +1,6 @@
+> **Mi Launcher** es una versión modificada de [Arc Launcher](https://github.com/meddouribadis/arclauncher) (GPL-3.0), hecha para uso personal en un Chromecast con Google TV (HD).
+> No está afiliada al proyecto original. Modificada desde el 23 de diciembre de 2026: cambia la identidad de la app, la compilación y la barra de favoritos.
+
 # Arc Launcher
 
 <picture>
