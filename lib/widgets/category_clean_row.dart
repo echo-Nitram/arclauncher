@@ -40,7 +40,7 @@ class CategoryCleanRow extends StatelessWidget
 
   final bool isFirstSection;
   final double scrollAlignment;
-  final VoidCallback? onAppFocused;
+  final ValueChanged<App>? onAppFocused;
 
   CategoryCleanRow({
     Key? key,
@@ -83,7 +83,7 @@ class CategoryCleanRow extends StatelessWidget
                         handleUpNavigationToSettings: isFirstSection,
                         scrollAlignment: scrollAlignment,
                         enforceAspectRatio: false,
-                        onFocused: onAppFocused,
+                        onFocused: () => onAppFocused?.call(applications[index]),
                         onMove: (direction) => _onMove(context, direction, index),
                         onMoveEnd: () => _onMoveEnd(context),
                       ),

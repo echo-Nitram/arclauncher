@@ -1137,6 +1137,7 @@ public class MainActivity extends FlutterActivity {
                 TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME,
                 TvContract.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
                 TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS,
+                TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS,
                 TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS,
                 TvContract.WatchNextPrograms.COLUMN_INTENT_URI,
                 TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE
@@ -1218,7 +1219,13 @@ public class MainActivity extends FlutterActivity {
                                 item.put("lastEngagementDate", cursor.getLong(lastEngIndex));
                             }
 
-                            item.put("progressPercent", 0);
+                            int positionIndex = cursor.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
+                            long position = (positionIndex >= 0 && !cursor.isNull(positionIndex))
+                                ? cursor.getLong(positionIndex) : 0;
+                            long duration = (durationIndex >= 0 && !cursor.isNull(durationIndex))
+                                ? cursor.getLong(durationIndex) : 0;
+                            item.put("progressPercent", (position > 0 && duration > 0)
+                                ? (int) Math.min(100, position * 100 / duration) : 0);
 
                             items.add(item);
                             count++;

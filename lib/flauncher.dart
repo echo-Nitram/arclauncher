@@ -25,6 +25,7 @@ import 'package:collection/collection.dart';
 import 'package:arclauncher/actions.dart';
 import 'package:arclauncher/custom_traversal_policy.dart';
 import 'package:arclauncher/flauncher_channel.dart';
+import 'package:arclauncher/providers/dock_hero_controller.dart';
 import 'package:arclauncher/providers/apps_service.dart';
 import 'package:arclauncher/providers/launcher_state.dart';
 import 'package:arclauncher/providers/settings_service.dart';
@@ -35,6 +36,7 @@ import 'package:arclauncher/widgets/cached_blur_backdrop.dart';
 import 'package:arclauncher/widgets/category_clean_row.dart';
 import 'package:arclauncher/widgets/category_row.dart';
 import 'package:arclauncher/widgets/dock_contour_painter.dart';
+import 'package:arclauncher/widgets/dock_hero_info.dart';
 import 'package:arclauncher/widgets/launcher_alternative_view.dart';
 import 'package:arclauncher/widgets/focus_aware_app_bar.dart';
 import 'package:arclauncher/widgets/wallpaper_video_background.dart';
@@ -67,11 +69,15 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   int _homePressGeneration = 0;
   final GlobalKey _dockKey = GlobalKey();
   late final _HeroBackdropBaker _heroBackdropBaker = _HeroBackdropBaker();
+  late final DockHeroController _dockHero;
+  final FocusNode _resumeFocusNode = FocusNode(debugLabel: 'dock_hero_resume');
+  FocusNode? _lastDockFocusNode;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _dockHero = DockHeroController(context.read<WatchNextService>());
     FLauncherChannel.setHomePressedHandler(_onHomePressed);
   }
 
@@ -81,6 +87,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     _heroBackdropBaker.dispose();
+    _dockHero.dispose();
+    _resumeFocusNode.dispose();
     super.dispose();
   }
 
@@ -104,14 +112,19 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
         children: [
           RepaintBoundary(
             child: Consumer3<WallpaperService, SettingsService, WatchNextService>(
-              builder: (_, wallpaperService, settingsService, watchNextService, __) {
+              builder: (_, wallpaperService, settingsService, watchNextService, __) => ListenableBuilder(
+                listenable: _dockHero,
+                builder: (_, __) {
                 final author = wallpaperService.slideshowAuthor;
                 final redditCredit = wallpaperService.redditWallpaperCredit;
                 final isBigPicture = settingsService.showWatchNextSection && settingsService.watchNextBigPictureMode;
                 final activeItem = isBigPicture ? watchNextService.activeHeroItem : null;
+                final showsDockHero = !settingsService.showWatchNextSection;
                 final heroUri = isBigPicture ? watchNextService.getPosterUriForItem(activeItem) : null;
-                final heroBytes = isBigPicture ? watchNextService.getCachedPoster(heroUri) : null;
-                final hasHeroBackdrop = isBigPicture && heroBytes != null;
+                final heroBytes = isBigPicture
+                    ? watchNextService.getCachedPoster(heroUri)
+                    : (showsDockHero ? _dockHero.image : null);
+                final hasHeroBackdrop = heroBytes != null;
                 final screenSize = MediaQuery.sizeOf(context);
                 final dpr = MediaQuery.devicePixelRatioOf(context);
                 _heroBackdropBaker.update(
@@ -119,7 +132,9 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                   size: screenSize,
                   dpr: dpr,
                   scale: settingsService.heroBackdropScale,
-                  neighbors: hasHeroBackdrop ? _heroNeighborPosters(watchNextService) : const [],
+                  neighbors: !hasHeroBackdrop
+                      ? const []
+                      : (isBigPicture ? _heroNeighborPosters(watchNextService) : _dockHero.neighborImages),
                 );
                 return Stack(
                   children: [
@@ -192,7 +207,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                       ),
                   ],
                 );
-              },
+                },
+              ),
             ),
           ),
           Selector3<LauncherState, SettingsService, WallpaperService, (bool, bool, bool)>(
@@ -280,6 +296,26 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     _setAppGridFocused(false);
   }
 
+  void _focusSettings() => _appBarKey.currentState?.focusSettings();
+
+  /// Up from the dock stops at the resume button when there is one.
+  void _onUpFromDock() {
+    if (_resumeFocusNode.context == null) {
+      _focusSettings();
+      return;
+    }
+    _lastDockFocusNode = FocusManager.instance.primaryFocus;
+    _resumeFocusNode.requestFocus();
+  }
+
+  void _onDownFromResume() {
+    if (_lastDockFocusNode?.context != null) {
+      _lastDockFocusNode!.requestFocus();
+    } else {
+      _resumeFocusNode.focusInDirection(TraversalDirection.down);
+    }
+  }
+
   Widget _tvOSLayout(BuildContext context, AppsService appsService, {required bool showAppNames}) {
     final favoritesCategory = appsService.categories.firstWhereOrNull((c) => c.name == 'Favorites');
     final favoriteApps = favoritesCategory?.applications ?? const [];
@@ -312,6 +348,20 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                     kToolbarHeight -
                     (reserveWatchNextSpace ? watchNextSpace : 150),
               ),
+              child: showWatchNextSection
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(
+                        left: kLauncherSectionHorizontalPadding + kAppCardHorizontalPadding,
+                        bottom: 12,
+                      ),
+                      child: DockHeroInfo(
+                        controller: _dockHero,
+                        resumeFocusNode: _resumeFocusNode,
+                        onUp: _focusSettings,
+                        onDown: _onDownFromResume,
+                      ),
+                    ),
             ),
           ),
           if (showWatchNextSection)
@@ -330,12 +380,19 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                 key: _dockKey,
                 child: Padding(
                   padding: _kDockOuterPadding,
-                  child: _dock(
-                    context,
-                    favoritesCategory!,
-                    favoriteApps,
-                    appsService,
-                    handleUpNavigationToSettings: !reserveWatchNextSpace,
+                  child: Actions(
+                    actions: {
+                      MoveFocusToSettingsIntent: CallbackAction<MoveFocusToSettingsIntent>(
+                        onInvoke: (_) => _onUpFromDock(),
+                      ),
+                    },
+                    child: _dock(
+                      context,
+                      favoritesCategory!,
+                      favoriteApps,
+                      appsService,
+                      handleUpNavigationToSettings: !reserveWatchNextSpace,
+                    ),
                   ),
                 ),
               ),
@@ -636,7 +693,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
           applications: apps,
           isFirstSection: handleUpNavigationToSettings,
           scrollAlignment: 1.0,
-          onAppFocused: _onHomeSectionFocused,
+          onAppFocused: (app) {
+            _onHomeSectionFocused();
+            _dockHero.focusApp(app, apps);
+          },
         ),
       ),
     );

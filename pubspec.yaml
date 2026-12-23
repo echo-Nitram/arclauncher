@@ -56,4 +56,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/app_art/
     - lib/l10n/

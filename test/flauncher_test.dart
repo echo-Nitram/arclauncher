@@ -23,6 +23,7 @@ import 'package:arclauncher/database.dart';
 import 'package:arclauncher/flauncher.dart';
 import 'package:arclauncher/flauncher_channel.dart';
 import 'package:arclauncher/gradients.dart';
+import 'package:arclauncher/models/watch_next_item.dart';
 import 'package:arclauncher/l10n/app_localizations.dart';
 import 'package:arclauncher/providers/apps_service.dart';
 import 'package:arclauncher/providers/launcher_state.dart';
@@ -35,6 +36,7 @@ import 'package:arclauncher/widgets/apps_grid.dart';
 import 'package:arclauncher/widgets/cached_blur_backdrop.dart';
 import 'package:arclauncher/widgets/category_clean_row.dart';
 import 'package:arclauncher/widgets/category_row.dart';
+import 'package:arclauncher/widgets/dock_hero_info.dart';
 import 'package:arclauncher/widgets/settings/settings_panel.dart';
 import 'package:arclauncher/widgets/settings/settings_panel_page.dart';
 import 'package:flutter/material.dart';
@@ -591,6 +593,101 @@ void main() {
 
     test("grows up to the maximum number of columns", () {
       expect([0, 6, 7, 10, 14].map(dockColumnCount), [6, 6, 7, 10, 10]);
+    });
+  });
+  group("Dock hero", () {
+    final watched = WatchNextItem(
+      id: 1,
+      title: "La serie",
+      seasonNumber: "2",
+      episodeNumber: "4",
+      packageName: "me.efesser.fav1",
+      duration: 50 * 60 * 1000,
+      progressPercent: 60,
+    );
+
+    Future<MockWatchNextService> pumpHero(WidgetTester tester, List<WatchNextItem> items) async {
+      final appsService = mkAppService();
+      when(appsService.categoriesWithApps).thenReturn([
+        CategoryWithApps(fakeCategory(name: "Favorites", order: 0, type: CategoryType.row), [
+          for (var i = 1; i <= 3; i++)
+            fakeApp(packageName: "me.efesser.fav$i", name: "Fav $i", version: "1.0.0"),
+        ]),
+      ]);
+      final watchNext = mkWatchNextService() as MockWatchNextService;
+      when(watchNext.items).thenReturn(items);
+      when(watchNext.itemHasImage(any)).thenReturn(false);
+      await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(), watchNext);
+      await tester.pump(const Duration(milliseconds: 500));
+      return watchNext;
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    Finder inHero(String text) => find.descendant(of: find.byType(DockHeroInfo), matching: find.text(text));
+
+    testWidgets("shows what was being watched in the focused app", (tester) async {
+      await pumpHero(tester, [watched]);
+
+      expect(isAppCardFocused(tester, "me.efesser.fav1"), isTrue);
+      expect(inHero("Continue watching in Fav 1"), findsOneWidget);
+      expect(inHero("La serie"), findsOneWidget);
+      expect(inHero("Season 2, episode 4 · 20 min left"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("follows the focus and shows only the name without data", (tester) async {
+      await pumpHero(tester, [watched]);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+
+      expect(inHero("Fav 2"), findsOneWidget);
+      expect(inHero("La serie"), findsNothing);
+      expect(inHero("Resume"), findsNothing);
+    });
+
+    testWidgets("up reaches the resume button, select opens it and down returns", (tester) async {
+      final watchNext = await pumpHero(tester, [watched]);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, "dock_hero_resume");
+      await press(tester, LogicalKeyboardKey.select);
+      verify(watchNext.launchItem(watched)).called(1);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(isAppCardFocused(tester, "me.efesser.fav1"), isTrue);
+    });
+
+    testWidgets("up twice still reaches the status bar", (tester) async {
+      await pumpHero(tester, [watched]);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+
+      expect(FocusManager.instance.primaryFocus?.debugLabel, isNot("dock_hero_resume"));
+      expect(isAppCardFocused(tester, "me.efesser.fav1"), isFalse);
+    });
+
+    testWidgets("up goes straight to the status bar without data", (tester) async {
+      await pumpHero(tester, []);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+
+      expect(isAppCardFocused(tester, "me.efesser.fav1"), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    test("tells the remaining time only when it is known", () {
+      WatchNextItem item(int? duration, int? progress) =>
+          WatchNextItem(id: 1, title: "x", duration: duration, progressPercent: progress);
+      expect(remainingMinutes(item(null, 50)), isNull);
+      expect(remainingMinutes(item(60000, 0)), isNull);
+      expect(remainingMinutes(item(60000, 100)), isNull);
+      expect(remainingMinutes(item(100 * 60000, 20)), 80);
+      final es = DockHeroTexts(const Locale("es"));
+      expect(es.details(item(100 * 60000, 20)), "te quedan 1 h 20 min");
+      expect(es.details(item(null, null)), "");
     });
   });
 }
