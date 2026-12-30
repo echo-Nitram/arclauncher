@@ -18,6 +18,7 @@
 
 import 'package:arclauncher/providers/hub_service.dart';
 import 'package:arclauncher/widgets/app_bar_focus_ring.dart';
+import 'package:arclauncher/widgets/lamp_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -44,6 +45,7 @@ class LightsTexts {
   String get unreachable => _es ? 'Sin conexión' : 'Not reachable';
   String get locating => _es ? 'Buscando…' : 'Searching…';
   String get allOff => _es ? 'Apagar todas' : 'Turn all off';
+  String get more => _es ? 'Color y efectos  ›' : 'Color and effects  ›';
   String get searching => _es ? 'Buscando tu hub…' : 'Looking for your hub…';
   String get retry => _es ? 'Buscar de nuevo' : 'Search again';
   String get noHub => _es
@@ -113,30 +115,64 @@ Future<void> showLightsPanel(BuildContext context) async {
   hub.closePanel();
 }
 
-class LightsPanel extends StatelessWidget {
+class LightsPanel extends StatefulWidget {
   final HubService hub;
 
   const LightsPanel({super.key, required this.hub});
 
   @override
+  State<LightsPanel> createState() => _LightsPanelState();
+}
+
+class _LightsPanelState extends State<LightsPanel> {
+  /// Lamp whose color and effects are shown, if any.
+  String? _lampId;
+  String? _lastLampId;
+
+  HubService get hub => widget.hub;
+
+  void _openLamp(String? id) => setState(() {
+    _lastLampId = id ?? _lampId;
+    _lampId = id;
+  });
+
+  @override
   Widget build(BuildContext context) {
     final texts = LightsTexts.of(context);
-    return Material(
-      color: _panel,
-      child: SizedBox(
-        width: 400,
-        height: double.infinity,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
-          child: ListenableBuilder(
-            listenable: hub,
-            builder: (context, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(texts.title, style: const TextStyle(color: _light, fontSize: 30, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 16),
-                Expanded(child: _content(texts)),
-              ],
+    return PopScope(
+      canPop: _lampId == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _openLamp(null);
+      },
+      child: Material(
+        color: _panel,
+        child: SizedBox(
+          width: 340,
+          height: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
+            child: ListenableBuilder(
+              listenable: hub,
+              builder: (context, _) {
+                final lamp = hub.connected ? hub.lights.where((l) => l.id == _lampId).firstOrNull : null;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      lamp?.name ?? texts.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: _light, fontSize: lamp == null ? 28 : 22, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: lamp?.features == null
+                          ? _content(texts)
+                          : LampControls(key: ValueKey('lamp_${lamp!.id}'), hub: hub, light: lamp),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -172,12 +208,29 @@ class LightsPanel extends StatelessWidget {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              for (final (i, light) in lights.indexed)
+              for (final (i, light) in lights.indexed) ...[
                 Padding(
                   key: ValueKey(light.id),
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _LightRow(hub: hub, light: light, texts: texts, autofocus: i == 0),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _LightRow(
+                    hub: hub,
+                    light: light,
+                    texts: texts,
+                    autofocus: i == 0 && !lights.any((l) => l.id == _lastLampId),
+                  ),
                 ),
+                if (light.features != null && light.reachable)
+                  Padding(
+                    key: ValueKey('more_${light.id}'),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _PanelButton(
+                      label: texts.more,
+                      height: 38,
+                      autofocus: light.id == _lastLampId,
+                      onPressed: () => _openLamp(light.id),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -249,7 +302,7 @@ class _LightRowState extends State<_LightRow> {
           onTap: () => widget.hub.toggle(light),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 13),
             decoration: BoxDecoration(
               color: on ? _rowOn : _rowOff,
               borderRadius: BorderRadius.circular(16),
@@ -303,8 +356,15 @@ class _PanelButton extends StatefulWidget {
   final String label;
   final VoidCallback onPressed;
   final bool autofocus;
+  final double height;
 
-  const _PanelButton({super.key, required this.label, required this.onPressed, this.autofocus = false});
+  const _PanelButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.autofocus = false,
+    this.height = 44,
+  });
 
   @override
   State<_PanelButton> createState() => _PanelButtonState();
@@ -330,12 +390,12 @@ class _PanelButtonState extends State<_PanelButton> {
         onTap: widget.onPressed,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          height: 48,
+          height: widget.height,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: _focused ? _light : _rowOn, borderRadius: BorderRadius.circular(24)),
+          decoration: BoxDecoration(color: _focused ? _light : _rowOn, borderRadius: BorderRadius.circular(widget.height / 2)),
           child: Text(
             widget.label,
-            style: TextStyle(color: _focused ? _dark : _light, fontSize: 17, fontWeight: FontWeight.w600),
+            style: TextStyle(color: _focused ? _dark : _light, fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),
       ),

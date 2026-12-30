@@ -52,6 +52,15 @@ class _FakeHub {
     commands.add('${parts[2]} ${parts[3]} ${request.body}');
     if (rejects) return http.Response('', 500);
     final body = jsonDecode(request.body) as Map;
+    if (parts[3] == 'call') {
+      final lamp = lamps[parts[2]]!;
+      switch (body['method']) {
+        case 'effect':
+          lamp['effect_running'] = true;
+        case 'stop_effect':
+          lamp['effect_running'] = false;
+      }
+    }
     if (parts[3] == 'power') lamps[parts[2]]!['on'] = body['on'];
     if (parts[3] == 'brightness') lamps[parts[2]]!['brightness'] = body['level'];
     return http.Response('{"ok":true}', 200);
@@ -206,6 +215,55 @@ void main() {
       hub.openPanel();
       await tester.pump(const Duration(seconds: 4));
       expect(fake.searches, 1);
+      hub.dispose();
+    });
+
+    testWidgets('gives access to the functions of the color lamp', (tester) async {
+      final fake = _FakeHub();
+      fake.lamps['c']!.addAll({
+        'capabilities': {'color': true, 'color_temp': [1700, 6500]},
+        'on': true,
+        'color_temp': 2700,
+        'rgb': '#ff575f',
+        'color_mode': 'color',
+        'sleep_timer_min': 20,
+      });
+      final hub = await connect(tester, fake);
+      await pumpPanel(tester, hub);
+      Future<void> press(List<LogicalKeyboardKey> keys) async {
+        for (final key in keys) {
+          await tester.sendKeyEvent(key);
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      const down = LogicalKeyboardKey.arrowDown, right = LogicalKeyboardKey.arrowRight;
+      const ok = LogicalKeyboardKey.select;
+      await press([down, down, ok]);
+      expect(find.text('Brightness'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await press([right]);
+      await press([down, right, right]);
+      await press([down, right]);
+      await press([down, right, ok]);
+      await press([down, ok]);
+      expect(find.text('Stop'), findsOneWidget);
+      await press([ok]);
+      await press([down, ok]);
+      await press([down, right]);
+      expect(fake.commands, [
+        'c brightness {"level":22}',
+        'c call {"method":"set_color","params":{"color":"#ff7a00"}}',
+        'c call {"method":"set_color_temp","params":{"kelvin":3100}}',
+        'c call {"method":"preset","params":{"name":"lectura"}}',
+        'c call {"method":"effect","params":{"name":"vela"}}',
+        'c call {"method":"stop_effect","params":{}}',
+        'c call {"method":"night_mode","params":{"on":true}}',
+        'c call {"method":"sleep_timer","params":{"minutes":30}}',
+      ]);
       hub.dispose();
     });
 

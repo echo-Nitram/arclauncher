@@ -33,12 +33,20 @@ class HubLight {
   final bool? on;
   final int brightness;
 
-  const HubLight({required this.id, required this.name, required this.on, required this.brightness});
+  /// Null for the lamps that only have white light.
+  final LampFeatures? features;
+
+  const HubLight({required this.id, required this.name, required this.on, required this.brightness, this.features});
 
   bool get reachable => on != null;
 
-  HubLight copyWith({bool? on, int? brightness}) =>
-      HubLight(id: id, name: name, on: on ?? this.on, brightness: brightness ?? this.brightness);
+  HubLight copyWith({bool? on, int? brightness, LampFeatures? features}) => HubLight(
+    id: id,
+    name: name,
+    on: on ?? this.on,
+    brightness: brightness ?? this.brightness,
+    features: features ?? this.features,
+  );
 
   static HubLight? fromJson(Map<String, dynamic> json) {
     if (json['type'] != 'light') return null;
@@ -48,8 +56,70 @@ class HubLight {
       name: json['name'].toString(),
       on: status['error'] == null ? status['on'] as bool? : null,
       brightness: ((status['brightness'] as num?)?.round() ?? 100).clamp(1, 100),
+      features: LampFeatures.fromJson(status),
     );
   }
+}
+
+/// State of a lamp with color, shades of white and effects.
+class LampFeatures {
+  final int minKelvin;
+  final int maxKelvin;
+  final int kelvin;
+
+  /// Null while the light is white.
+  final int? rgb;
+  final bool effect;
+  final bool nightLight;
+
+  /// Minutes left before it turns off by itself; 0 when there is no timer.
+  final int timer;
+
+  const LampFeatures({
+    required this.minKelvin,
+    required this.maxKelvin,
+    required this.kelvin,
+    this.rgb,
+    this.effect = false,
+    this.nightLight = false,
+    this.timer = 0,
+  });
+
+  static LampFeatures? fromJson(Map<dynamic, dynamic> status) {
+    final capabilities = (status['capabilities'] as Map?) ?? const {};
+    final range = capabilities['color_temp'];
+    if (capabilities['color'] != true || range is! List) return null;
+    final min = (range[0] as num).toInt(), max = (range[1] as num).toInt();
+    final rgb = status['rgb'] as String?;
+    return LampFeatures(
+      minKelvin: min,
+      maxKelvin: max,
+      kelvin: ((status['color_temp'] as num?)?.toInt() ?? 2700).clamp(min, max),
+      rgb: status['color_mode'] == 'color' && rgb != null ? int.tryParse(rgb.replaceFirst('#', ''), radix: 16) : null,
+      effect: status['effect_running'] == true,
+      nightLight: status['night_mode'] == true,
+      timer: (status['sleep_timer_min'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Choosing a light ends the effect and the night light, as in the lamp.
+  LampFeatures withLight({int? rgb, int? kelvin}) => LampFeatures(
+    minKelvin: minKelvin,
+    maxKelvin: maxKelvin,
+    kelvin: kelvin ?? this.kelvin,
+    rgb: rgb,
+    timer: timer,
+  );
+
+  LampFeatures copyWith({bool? effect, bool? nightLight, int? timer}) => LampFeatures(
+    minKelvin: minKelvin,
+    maxKelvin: maxKelvin,
+    kelvin: kelvin,
+    rgb: rgb,
+    effect: effect ?? this.effect,
+    nightLight: nightLight ?? this.nightLight,
+    timer: timer ?? this.timer,
+  );
 }
 
 /// Controls the lamps through the home hub that runs on a computer of the
@@ -78,7 +148,8 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _lastSearch;
   Timer? _timer;
   int _commands = 0;
-  final Map<String, Timer> _pendingBrightness = {};
+  int _sending = 0;
+  final Map<String, Timer> _pending = {};
 
   HubService(this._preferences, {http.Client? client, Future<String?> Function()? search})
     : _client = client ?? http.Client(),
@@ -150,8 +221,13 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed) return;
     _connected = lights != null;
     // An answer requested before a command would undo it on screen.
-    if (lights != null && commands == _commands) _lights = lights;
+    final current = commands == _commands && _pending.isEmpty && _sending == 0;
+    if (lights != null && current) _lights = lights;
     _schedule();
+    if (!current) {
+      _timer?.cancel();
+      _timer = Timer(const Duration(seconds: 1), refresh);
+    }
     _notify();
   }
 
@@ -167,13 +243,62 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     if (light.on != true) return;
     final level = (light.brightness + step).clamp(10, 100);
     if (level == light.brightness) return;
+    _replace(light.id, (l) => l.copyWith(brightness: level));
+    _sendLast(light.id, 'brightness', () => _post(light.id, 'brightness', {'level': level}));
+  }
+
+  void setColor(HubLight light, int rgb) {
+    _replaceFeatures(light.id, (f) => f.withLight(rgb: rgb));
+    _callLast(light.id, 'light', 'set_color', {'color': '#${rgb.toRadixString(16).padLeft(6, '0')}'});
+  }
+
+  void setWhite(HubLight light, int kelvin) {
+    _replaceFeatures(light.id, (f) => f.withLight(kelvin: kelvin));
+    _callLast(light.id, 'light', 'set_color_temp', {'kelvin': kelvin});
+  }
+
+  void setPreset(HubLight light, String name) {
+    _replaceFeatures(light.id, (f) => f.withLight());
+    _callLast(light.id, 'light', 'preset', {'name': name});
+  }
+
+  /// Null stops the effect in progress.
+  void setEffect(HubLight light, String? name) {
+    _replaceFeatures(light.id, (f) => f.copyWith(effect: name != null, nightLight: false), on: name != null);
+    _callLast(light.id, 'light', name == null ? 'stop_effect' : 'effect', {if (name != null) 'name': name});
+  }
+
+  void setNightLight(HubLight light, bool on) {
+    _replaceFeatures(light.id, (f) => f.copyWith(nightLight: on, effect: false));
+    _callLast(light.id, 'light', 'night_mode', {'on': on});
+  }
+
+  /// Zero removes the timer.
+  void setTimer(HubLight light, int minutes) {
+    _replaceFeatures(light.id, (f) => f.copyWith(timer: minutes), on: false);
+    _callLast(light.id, 'timer', minutes == 0 ? 'cancel_sleep_timer' : 'sleep_timer', {
+      if (minutes > 0) 'minutes': minutes,
+    });
+  }
+
+  /// Every choice of light also turns the lamp on.
+  void _replaceFeatures(String id, LampFeatures Function(LampFeatures) change, {bool on = true}) =>
+      _replace(id, (l) => l.features == null ? l : l.copyWith(on: on ? true : null, features: change(l.features!)));
+
+  void _callLast(String id, String kind, String method, Map<String, Object> params) =>
+      _sendLast(id, kind, () => _post(id, 'call', {'method': method, 'params': params}));
+
+  void _sendLast(String id, String kind, Future<bool> Function() send) {
     _commands++;
     _failed = false;
-    _replace(light.id, (l) => l.copyWith(brightness: level));
-    _pendingBrightness.remove(light.id)?.cancel();
-    _pendingBrightness[light.id] = Timer(const Duration(milliseconds: 350), () async {
-      _pendingBrightness.remove(light.id);
-      _finish(await _post(light.id, 'brightness', {'level': level}));
+    final key = '$id/$kind';
+    _pending.remove(key)?.cancel();
+    _pending[key] = Timer(const Duration(milliseconds: 350), () async {
+      _pending.remove(key);
+      _sending++;
+      final ok = await send();
+      _sending--;
+      _finish(ok);
     });
   }
 
@@ -182,10 +307,13 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     _commands++;
     _failed = false;
     for (final light in lights) {
-      _pendingBrightness.remove(light.id)?.cancel();
+      _pending.remove('${light.id}/brightness')?.cancel();
+      _pending.remove('${light.id}/light')?.cancel();
       _replace(light.id, (l) => l.copyWith(on: on));
     }
+    _sending++;
     final results = await Future.wait(lights.map((l) => _post(l.id, 'power', {'on': on})));
+    _sending--;
     _finish(results.every((ok) => ok));
   }
 
@@ -265,7 +393,7 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
-    for (final timer in _pendingBrightness.values) {
+    for (final timer in _pending.values) {
       timer.cancel();
     }
     WidgetsBinding.instance.removeObserver(this);

@@ -17,7 +17,7 @@ WEB = Path(__file__).resolve().parent / "web"
 # Lo unico que necesita la vista previa: leer los aparatos y manejar las luces.
 ALLOWED = {
     "GET": re.compile(r"/api/devices"),
-    "POST": re.compile(r"/api/devices/[\w-]+/(power|brightness)|/api/devices/locate"),
+    "POST": re.compile(r"/api/devices/[\w-]+/(power|brightness|call)|/api/devices/locate"),
 }
 
 
