@@ -85,7 +85,12 @@ class CityTexts {
     final minutes = now.hour * 60 + now.minute;
     String time(int m) => '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
     if (scene.raining && dryFrom != null) {
-      return _es ? 'para cerca de ${dryFrom == 1 ? 'la 1' : 'las $dryFrom'}' : 'until about $dryFrom:00';
+      final hour = switch (dryFrom) {
+        0 => 'la medianoche',
+        1 => 'la 1',
+        _ => 'las $dryFrom',
+      };
+      return _es ? 'para cerca de $hour' : 'until about $dryFrom:00';
     }
     if (minutes < sunrise) return _es ? 'amanece ${time(sunrise)}' : 'sunrise ${time(sunrise)}';
     if (minutes < sunset && scene.moment != DayMoment.noche) return _es ? 'el sol baja ${time(sunset)}' : 'sunset ${time(sunset)}';
@@ -112,6 +117,8 @@ class CityBackground extends StatelessWidget {
       children: [
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 1200),
+          // The old picture stays whole below the new one, or the screen would darken.
+          switchOutCurve: const Threshold(0),
           layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
           child: Image.asset(
             scene.asset,
