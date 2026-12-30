@@ -21,7 +21,7 @@ import 'package:arclauncher/providers/dock_hero_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const _accent = Color(0xFFF2B66D);
+const _accent = Color(0xFFF2C879);
 const _light = Color(0xFFF4F1EA);
 const _muted = Color(0xFFD5D8D6);
 const _dark = Color(0xFF0B1820);
@@ -52,7 +52,8 @@ class DockHeroTexts {
       if (episodeNumber.isNotEmpty) episode(episodeNumber),
     ].join(', ');
     final minutes = remainingMinutes(item);
-    return [if (numbers.isNotEmpty) numbers, if (minutes != null) remaining(minutes)].join(' · ');
+    final text = [if (numbers.isNotEmpty) numbers, if (minutes != null) remaining(minutes)].join(' · ');
+    return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
   }
 }
 
@@ -71,8 +72,12 @@ class DockHeroInfo extends StatelessWidget {
   final VoidCallback onUp;
   final VoidCallback onDown;
 
+  /// Takes this place while no app was chosen.
+  final Widget? home;
+
   const DockHeroInfo({
     super.key,
+    this.home,
     required this.controller,
     required this.resumeFocusNode,
     required this.onUp,
@@ -84,14 +89,14 @@ class DockHeroInfo extends StatelessWidget {
     listenable: controller,
     builder: (context, _) {
       final app = controller.app;
-      if (app == null) return const SizedBox.shrink();
+      if (app == null && home == null) return const SizedBox.shrink();
       final item = controller.item;
       return AnimatedSwitcher(
         duration: const Duration(milliseconds: 250),
         // Only the entering block may hold the focusable button.
         transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: child),
         layoutBuilder: (current, previous) => current ?? const SizedBox.shrink(),
-        child: Align(
+        child: app == null ? home : Align(
           key: ValueKey('${app.packageName}/${item?.id}'),
           alignment: Alignment.bottomLeft,
           child: SizedBox(
@@ -159,7 +164,7 @@ class DockHeroInfo extends StatelessWidget {
     text,
     maxLines: 2,
     overflow: TextOverflow.ellipsis,
-    style: const TextStyle(color: _light, fontSize: 38, height: 1.1, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+    style: const TextStyle(fontFamily: 'BricolageGrotesque', color: _light, fontSize: 42, height: 1.05, fontWeight: FontWeight.w800, letterSpacing: -0.9),
   );
 }
 

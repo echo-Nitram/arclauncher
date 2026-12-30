@@ -190,7 +190,11 @@ class FocusAwareAppBarState extends State<FocusAwareAppBar>
                           dateTimeSettings.timeFormat,
                           key: const Key("statusbar_clock"),
                           updateInterval: const Duration(minutes: 1),
-                          textStyle: textStyle.copyWith(fontWeight: FontWeight.bold),
+                          textStyle: textStyle.copyWith(
+                            fontFamily: 'BricolageGrotesque',
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                     ]
                   );

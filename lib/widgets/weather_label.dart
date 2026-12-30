@@ -44,11 +44,11 @@ class WeatherLabel extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(iconFor(weather.code, weather.isDay), size: 20, color: const Color(0xFFF2B66D), shadows: shadows),
+          Icon(iconFor(weather.code, weather.isDay), size: 20, color: const Color(0xFFFFD9A0), shadows: shadows),
           const SizedBox(width: 8),
           Text(
             '${weather.temperature}° · $maximum ${weather.maximum}°',
-            style: const TextStyle(fontSize: 17, color: Colors.white, shadows: shadows),
+            style: const TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.w600, shadows: shadows),
           ),
         ],
       ),

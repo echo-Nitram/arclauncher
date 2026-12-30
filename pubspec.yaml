@@ -57,4 +57,23 @@ flutter:
   assets:
     - assets/
     - assets/app_art/
+    - assets/city/
+    - assets/fonts/BricolageGrotesque-OFL.txt
+    - assets/fonts/Figtree-OFL.txt
     - lib/l10n/
+  fonts:
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree-400.ttf
+        - asset: assets/fonts/Figtree-500.ttf
+          weight: 500
+        - asset: assets/fonts/Figtree-600.ttf
+          weight: 600
+        - asset: assets/fonts/Figtree-700.ttf
+          weight: 700
+    - family: BricolageGrotesque
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque-700.ttf
+          weight: 700
+        - asset: assets/fonts/BricolageGrotesque-800.ttf
+          weight: 800

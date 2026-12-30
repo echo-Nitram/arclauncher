@@ -686,7 +686,7 @@ void main() {
       expect(remainingMinutes(item(60000, 100)), isNull);
       expect(remainingMinutes(item(100 * 60000, 20)), 80);
       final es = DockHeroTexts(const Locale("es"));
-      expect(es.details(item(100 * 60000, 20)), "te quedan 1 h 20 min");
+      expect(es.details(item(100 * 60000, 20)), "Te quedan 1 h 20 min");
       expect(es.details(item(null, null)), "");
     });
   });

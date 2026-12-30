@@ -33,6 +33,14 @@ class DockHeroController extends ChangeNotifier {
   /// Skips the apps passed over while moving quickly along the dock.
   static const focusDelay = Duration(milliseconds: 140);
 
+  /// How long to stay on an app before its picture takes the place of the city.
+  static const dwell = Duration(milliseconds: 900);
+
+  /// The city returns when nobody uses the remote for a while.
+  static const idleTime = Duration(seconds: 45);
+
+  /// Whether there is something else to show while no app was chosen.
+  final bool Function() _hasHome;
   final WatchNextService _watchNext;
   final AssetBundle _bundle;
 
@@ -42,9 +50,13 @@ class DockHeroController extends ChangeNotifier {
   List<App> _favorites = const [];
   App? _app;
   Timer? _focusTimer;
+  Timer? _idleTimer;
+  bool _started = false;
   bool _disposed = false;
 
-  DockHeroController(this._watchNext, {AssetBundle? bundle}) : _bundle = bundle ?? rootBundle {
+  DockHeroController(this._watchNext, {AssetBundle? bundle, bool Function()? hasHome})
+    : _bundle = bundle ?? rootBundle,
+      _hasHome = hasHome ?? (() => false) {
     _watchNext.addListener(_onWatchNextChanged);
   }
 
@@ -68,12 +80,38 @@ class DockHeroController extends ChangeNotifier {
   void focusApp(App app, List<App> favorites) {
     _favorites = favorites;
     _focusTimer?.cancel();
+    if (_hasHome()) return _dwellOn(app);
     if (_app?.packageName == app.packageName) return;
     if (_app == null) {
       _show(app);
     } else {
       _focusTimer = Timer(focusDelay, () => _show(app));
     }
+  }
+
+  void _dwellOn(App app) {
+    // The first focus is given by the launcher, not by the remote.
+    final chosen = _started;
+    _started = true;
+    if (!chosen || _app?.packageName == app.packageName) return;
+    if (_app != null) {
+      _app = null;
+      notifyListeners();
+    }
+    _focusTimer = Timer(dwell, () {
+      _show(app);
+      _idleTimer?.cancel();
+      _idleTimer = Timer(idleTime, rest);
+    });
+  }
+
+  /// Back to the city.
+  void rest() {
+    _focusTimer?.cancel();
+    _idleTimer?.cancel();
+    if (_app == null || !_hasHome()) return;
+    _app = null;
+    notifyListeners();
   }
 
   Future<void> openItem() async {
@@ -140,6 +178,7 @@ class DockHeroController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _focusTimer?.cancel();
+    _idleTimer?.cancel();
     _watchNext.removeListener(_onWatchNextChanged);
     super.dispose();
   }

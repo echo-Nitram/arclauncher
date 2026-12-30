@@ -25,7 +25,9 @@ import 'package:collection/collection.dart';
 import 'package:arclauncher/actions.dart';
 import 'package:arclauncher/custom_traversal_policy.dart';
 import 'package:arclauncher/flauncher_channel.dart';
+import 'package:arclauncher/providers/city_service.dart';
 import 'package:arclauncher/providers/dock_hero_controller.dart';
+import 'package:arclauncher/providers/hub_service.dart';
 import 'package:arclauncher/providers/apps_service.dart';
 import 'package:arclauncher/providers/launcher_state.dart';
 import 'package:arclauncher/providers/settings_service.dart';
@@ -35,6 +37,8 @@ import 'package:arclauncher/widgets/app_card.dart';
 import 'package:arclauncher/widgets/cached_blur_backdrop.dart';
 import 'package:arclauncher/widgets/category_clean_row.dart';
 import 'package:arclauncher/widgets/category_row.dart';
+import 'package:arclauncher/widgets/city_view.dart';
+import 'package:arclauncher/widgets/house_row.dart';
 import 'package:arclauncher/widgets/dock_contour_painter.dart';
 import 'package:arclauncher/widgets/dock_hero_info.dart';
 import 'package:arclauncher/widgets/launcher_alternative_view.dart';
@@ -55,6 +59,9 @@ const _kDockOuterPadding = EdgeInsets.only(
   top: 10,
   bottom: 16,
 );
+
+/// Height of the favorites and the row of the house together.
+const _kHouseSpace = 200.0;
 
 class FLauncher extends StatefulWidget {
   const FLauncher({super.key});
@@ -77,7 +84,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _dockHero = DockHeroController(context.read<WatchNextService>());
+    final city = context.read<CityService?>();
+    _dockHero = DockHeroController(context.read<WatchNextService>(), hasHome: () => city?.enabled ?? false);
     FLauncherChannel.setHomePressedHandler(_onHomePressed);
   }
 
@@ -96,6 +104,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       context.read<WatchNextService>().refreshPermissionAndItems();
+      _dockHero.rest();
     }
   }
 
@@ -111,12 +120,13 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
       child: Stack(
         children: [
           RepaintBoundary(
-            child: Consumer3<WallpaperService, SettingsService, WatchNextService>(
-              builder: (_, wallpaperService, settingsService, watchNextService, __) => ListenableBuilder(
+            child: Consumer4<WallpaperService, SettingsService, WatchNextService, CityService?>(
+              builder: (_, wallpaperService, settingsService, watchNextService, city, __) => ListenableBuilder(
                 listenable: _dockHero,
                 builder: (_, __) {
-                final author = wallpaperService.slideshowAuthor;
-                final redditCredit = wallpaperService.redditWallpaperCredit;
+                final showsCity = !settingsService.showWatchNextSection && (city?.enabled ?? false);
+                final author = showsCity ? null : wallpaperService.slideshowAuthor;
+                final redditCredit = showsCity ? null : wallpaperService.redditWallpaperCredit;
                 final isBigPicture = settingsService.showWatchNextSection && settingsService.watchNextBigPictureMode;
                 final activeItem = isBigPicture ? watchNextService.activeHeroItem : null;
                 final showsDockHero = !settingsService.showWatchNextSection;
@@ -139,7 +149,13 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                 return Stack(
                   children: [
                     // Crossfade between wallpapers (each one has a revision-based key).
-                    AnimatedSwitcher(
+                    // The city stays behind the picture of an app, to be there as soon as it leaves.
+                    if (showsCity)
+                      Selector<LauncherState, bool>(
+                        selector: (_, state) => state.appGridFocused,
+                        builder: (_, inGrid, __) => CityBackground(animate: !inGrid && !hasHeroBackdrop),
+                      )
+                    else AnimatedSwitcher(
                       duration: const Duration(milliseconds: 1500),
                       child: hasHeroBackdrop
                           ? const SizedBox.shrink(key: ValueKey('occluded_wallpaper'))
@@ -217,8 +233,20 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
               settings.backgroundBlurDisabled,
               wallpaperService.hasVideoBackground,
             ),
-            builder: (_, data, __) {
+            builder: (context, data, __) {
               final (appGridFocused, blurDisabled, hasVideoWallpaper) = data;
+              final cityColors = cityColorsOf(context);
+              if (cityColors != null && !context.select<SettingsService, bool>((s) => s.showWatchNextSection)) {
+                return Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: appGridFocused ? 1 : 0,
+                      duration: const Duration(milliseconds: 250),
+                      child: ColoredBox(color: cityColors.ground),
+                    ),
+                  ),
+                );
+              }
               return ListenableBuilder(
                 listenable: _heroBackdropBaker,
                 builder: (context, _) {
@@ -334,6 +362,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     if (favoriteApps.isEmpty && otherSections.isEmpty) return _emptyState(context);
 
     final watchNextSpace = watchNextBigPicture ? 385 : 410;
+    final showsHouse = !showWatchNextSection && context.select<HubService?, bool>((hub) => hub != null);
+    final showsCity = context.select<CityService?, bool>((city) => city?.enabled ?? false);
 
     return CustomScrollView(
       controller: _scrollController,
@@ -346,7 +376,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                 MediaQuery.of(context).size.height -
                     MediaQuery.of(context).padding.top -
                     kToolbarHeight -
-                    (reserveWatchNextSpace ? watchNextSpace : 150),
+                    (reserveWatchNextSpace ? watchNextSpace : (showsHouse ? _kHouseSpace : 150)),
               ),
               child: showWatchNextSection
                   ? null
@@ -356,6 +386,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                         bottom: 12,
                       ),
                       child: DockHeroInfo(
+                        home: showsCity ? const CityCaption() : null,
                         controller: _dockHero,
                         resumeFocusNode: _resumeFocusNode,
                         onUp: _focusSettings,
@@ -392,8 +423,26 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                       favoriteApps,
                       appsService,
                       handleUpNavigationToSettings: !reserveWatchNextSpace,
+                      flat: showsCity && showsHouse,
                     ),
                   ),
+                ),
+              ),
+            ),
+          if (showsHouse)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  kLauncherSectionHorizontalPadding + kAppCardHorizontalPadding,
+                  0,
+                  kLauncherSectionHorizontalPadding + kAppCardHorizontalPadding,
+                  8,
+                ),
+                child: HouseRow(
+                  onFocused: () {
+                    _onHomeSectionFocused();
+                    _dockHero.rest();
+                  },
                 ),
               ),
             ),
@@ -592,6 +641,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
       }
     }
     (firstWatchNext ?? firstApp)?.requestFocus();
+    // Once the focus arrives, which would otherwise count as choosing an app.
+    Timer(const Duration(milliseconds: 150), () {
+      if (mounted) _dockHero.rest();
+    });
   }
 
   Future<void> _scrollDockToTop() async {
@@ -669,6 +722,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     List<App> apps,
     AppsService appsService, {
     required bool handleUpNavigationToSettings,
+    bool flat = false,
   }) {
     final backdropDisabled = context.select<SettingsService, bool>((s) => s.dockBackdropFilterDisabled);
     final darkBackground = context.select<SettingsService, bool>((s) => s.dockDarkBackground);
@@ -679,11 +733,13 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     final borderRadius = BorderRadius.circular(dockBorderRadius);
 
     final content = CustomPaint(
-      foregroundPainter: const DockContourPainter(radius: dockBorderRadius, strokeWidth: 1.0),
+      foregroundPainter: flat ? null : const DockContourPainter(radius: dockBorderRadius, strokeWidth: 1.0),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 5),
         decoration: BoxDecoration(
-          color: darkBackground
+          color: flat
+              ? Colors.transparent
+              : darkBackground
               ? Colors.black.withValues(alpha: 0.35)
               : (isBigPicture ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.1)),
           borderRadius: borderRadius,
@@ -700,6 +756,9 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
         ),
       ),
     );
+
+    // The apps rest directly on the ground of the poster.
+    if (flat) return content;
 
     return Center(
       child: DecoratedBox(

@@ -216,6 +216,8 @@ class HubDevice {
     );
   }
 
+  Object? value(String control) => controls.where((c) => c.id == control).firstOrNull?.value;
+
   HubDevice copyWith({HubLight? light, List<HubControl>? controls}) => HubDevice(
     id: id,
     name: name,
@@ -249,6 +251,7 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Devices whose state the hub has to read again before answering.
   final Set<String> _touched = {};
+  Map<String, String> _scenes = const {};
   bool _connected = false;
   bool _loading = false;
   String? _failure;
@@ -277,6 +280,15 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     final known = _preferences.getStringList(_knownKey);
     return known == null ? const {} : _devices.map((d) => d.id).toSet().difference(known.toSet());
   }
+
+  /// Names of the scenes prepared in the hub, by id.
+  Map<String, String> get scenes => _scenes;
+
+  /// Where the television is, as told by the hub.
+  String? get tvRoom => _devices.where((d) => d.icon == 'tv' && d.room.isNotEmpty).firstOrNull?.room;
+  HubDevice? get climate => _devices.where((d) => d.icon == 'climate' && d.available).firstOrNull;
+  HubDevice? get vacuum => _devices.where((d) => d.icon == 'vacuum').firstOrNull;
+
   bool get connected => _connected;
   bool get loading => _loading;
 
@@ -357,6 +369,7 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
         _preferences.setStringList(_knownKey, [for (final d in devices) d.id]);
       }
     }
+    if (devices != null && _scenes.isEmpty) unawaited(_fetchScenes());
     _schedule();
     if (!current) {
       _timer?.cancel();
@@ -433,6 +446,39 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     _callLast(light.id, 'timer', minutes == 0 ? 'cancel_sleep_timer' : 'sleep_timer', {
       if (minutes > 0) 'minutes': minutes,
     });
+  }
+
+  /// Returns whether the lamp obeyed.
+  Future<bool> setLight(HubLight light, {required bool on, int? brightness}) => _obey([light.id], () async {
+    _replace(light.id, (l) => l.copyWith(on: on, brightness: brightness));
+    if (brightness == null) return _post('/api/devices/${light.id}/power', {'on': on});
+    return _post('/api/devices/${light.id}/brightness', {'level': brightness});
+  });
+
+  /// Sets several controls of a device, one after the other.
+  Future<bool> setControls(HubDevice device, Map<String, Object> values) => _obey([device.id], () async {
+    _replaceDevice(
+      device.id,
+      (d) => d.copyWith(controls: [for (final c in d.controls) values.containsKey(c.id) ? c.withValue(values[c.id]) : c]),
+    );
+    for (final MapEntry(:key, :value) in values.entries) {
+      final failure = await _post('/api/panel/${device.id}/$key', {'value': value});
+      if (failure != null) return failure;
+    }
+    return null;
+  });
+
+  Future<bool> runScene(String id) =>
+      _obey([for (final d in _devices) if (d.light != null) d.id], () => _post('/api/scenes/$id/run', const {}));
+
+  Future<bool> _obey(List<String> ids, Future<String?> Function() send) async {
+    _commands++;
+    _failure = _done = null;
+    _sending++;
+    final failure = await send();
+    _sending--;
+    _finish(ids, failure);
+    return failure == null;
   }
 
   /// Every choice of light also turns the lamp on.
@@ -513,6 +559,18 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('Hub not available: $e');
       return null;
+    }
+  }
+
+  Future<void> _fetchScenes() async {
+    try {
+      final response = await _client.get(_uri('/api/scenes')!).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return;
+      final scenes = (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['scenes'] as List;
+      _scenes = {for (final s in scenes) s['id'].toString(): s['name'].toString()};
+      _notify();
+    } catch (e) {
+      debugPrint('Scenes not available: $e');
     }
   }
 

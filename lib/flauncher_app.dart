@@ -93,6 +93,7 @@ class FLauncherApp extends StatelessWidget
       title: 'FLauncher',
         theme: ThemeData(
           useMaterial3: true,
+          fontFamily: 'Figtree',
           brightness: Brightness.dark,
           // Use ColorScheme based on accent color
           colorScheme: ColorScheme.fromSeed(

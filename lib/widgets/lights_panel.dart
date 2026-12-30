@@ -24,7 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-const _accent = Color(0xFFF2B66D);
+const _accent = Color(0xFFF2C879);
 const _light = Color(0xFFF4F1EA);
 const _muted = Color(0xFFB9C0C1);
 const _panel = Color(0xFF0D1D27);
@@ -43,7 +43,11 @@ class LightsTexts {
 
   String get title => _es ? 'Casa' : 'Home';
   String get newDevice => _es ? 'Nuevo' : 'New';
-  String get others => _es ? 'Otros' : 'Others';
+  String group(_Group group) => switch (group) {
+    _Group.lights => _es ? 'Luces' : 'Lights',
+    _Group.devices => _es ? 'Aparatos' : 'Devices',
+    _Group.offline => unreachable,
+  };
   String get off => _es ? 'Apagada' : 'Off';
   String get unreachable => _es ? 'Sin conexión' : 'Not reachable';
   String get locating => _es ? 'Buscando…' : 'Searching…';
@@ -91,14 +95,15 @@ class LightsButton extends StatelessWidget {
             shadows: shadows,
           ),
           const SizedBox(width: 8),
-          Text(label, style: const TextStyle(fontSize: 16, color: Colors.white, shadows: shadows)),
+          Text(label, style: const TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.w600, shadows: shadows)),
         ],
       ),
     );
   }
 }
 
-Future<void> showLightsPanel(BuildContext context) async {
+/// With [deviceId], starts at the page of that device.
+Future<void> showLightsPanel(BuildContext context, {String? deviceId}) async {
   final hub = context.read<HubService>();
   hub.openPanel();
   await showGeneralDialog<void>(
@@ -107,7 +112,7 @@ Future<void> showLightsPanel(BuildContext context) async {
     barrierLabel: LightsTexts.of(context).title,
     barrierColor: Colors.black45,
     transitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (_, __, ___) => Align(alignment: Alignment.centerRight, child: LightsPanel(hub: hub)),
+    pageBuilder: (_, __, ___) => Align(alignment: Alignment.centerRight, child: LightsPanel(hub: hub, deviceId: deviceId)),
     transitionBuilder: (_, animation, __, child) => SlideTransition(
       position: Tween(
         begin: const Offset(1, 0),
@@ -119,10 +124,13 @@ Future<void> showLightsPanel(BuildContext context) async {
   hub.closePanel();
 }
 
+enum _Group { lights, devices, offline }
+
 class LightsPanel extends StatefulWidget {
   final HubService hub;
+  final String? deviceId;
 
-  const LightsPanel({super.key, required this.hub});
+  const LightsPanel({super.key, required this.hub, this.deviceId});
 
   @override
   State<LightsPanel> createState() => _LightsPanelState();
@@ -130,9 +138,32 @@ class LightsPanel extends StatefulWidget {
 
 class _LightsPanelState extends State<LightsPanel> {
   /// Device whose functions are shown, if any.
-  String? _openId;
+  late String? _openId = widget.deviceId;
   String? _lastOpenId;
   String? _help;
+
+  /// Position of each device, decided when it is first seen: what is on goes
+  /// first, but nothing moves while the remote goes through the list.
+  final Map<String, int> _order = {};
+
+  static const _useful = ['climate', 'tv', 'vacuum', 'speaker', 'plug'];
+
+  _Group _groupOf(HubDevice device) => !device.available
+      ? _Group.offline
+      : device.light != null
+      ? _Group.lights
+      : _Group.devices;
+
+  List<HubDevice> _sorted(List<HubDevice> devices) {
+    for (final (i, d) in devices.indexed) {
+      final kind = _useful.indexOf(d.icon);
+      _order[d.id] ??= d.light != null ? (d.light!.on == true ? 0 : 1000) + i : (kind < 0 ? 9 : kind) * 1000 + i;
+    }
+    return [...devices]..sort((a, b) {
+      final group = _groupOf(a).index - _groupOf(b).index;
+      return group != 0 ? group : _order[a.id]! - _order[b.id]!;
+    });
+  }
 
   HubService get hub => widget.hub;
 
@@ -145,7 +176,7 @@ class _LightsPanelState extends State<LightsPanel> {
   Widget build(BuildContext context) {
     final texts = LightsTexts.of(context);
     return PopScope(
-      canPop: _openId == null,
+      canPop: _openId == null || _openId == widget.deviceId,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _open(null);
       },
@@ -206,7 +237,7 @@ class _LightsPanelState extends State<LightsPanel> {
         ],
       );
     }
-    final devices = hub.devices;
+    final devices = _sorted(hub.devices);
     final isNew = hub.newDevices;
     final focusId = devices.any((d) => d.id == _lastOpenId)
         ? _lastOpenId
@@ -221,11 +252,11 @@ class _LightsPanelState extends State<LightsPanel> {
             cacheExtent: 2000,
             children: [
               for (final (i, device) in devices.indexed) ...[
-                if (device.room.isNotEmpty && (i == 0 || devices[i - 1].room != device.room))
+                if (i == 0 || _groupOf(devices[i - 1]) != _groupOf(device))
                   Padding(
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 8, bottom: 6, left: 2),
                     child: Text(
-                      device.room == 'Otros' ? texts.others : device.room,
+                      texts.group(_groupOf(device)),
                       style: const TextStyle(color: _accent, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),

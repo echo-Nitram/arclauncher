@@ -27,6 +27,7 @@ import 'package:arclauncher/widgets/settings/wallpaper_sources_page.dart';
 import 'package:arclauncher/widgets/tv_media_picker.dart';
 import 'package:arclauncher/widgets/settings/settings_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:arclauncher/providers/city_service.dart';
 import 'package:provider/provider.dart';
 import 'package:arclauncher/l10n/app_localizations.dart';
 
@@ -47,6 +48,18 @@ class WallpaperPanelPage extends StatelessWidget {
         Expanded(
           child: ListView(
             children: [
+              Consumer<CityService?>(
+                builder: (context, city, __) => city == null
+                    ? const SizedBox.shrink()
+                    : RoundedSwitchListTile(
+                        title: Text(
+                          Localizations.localeOf(context).languageCode == 'es' ? 'Montevideo vivo' : 'Live Montevideo',
+                        ),
+                        secondary: const Icon(Icons.location_city),
+                        value: city.enabled,
+                        onChanged: city.setEnabled,
+                      ),
+              ),
               Consumer<SettingsService>(
                 builder: (_, settings, __) {
                   return RoundedSwitchListTile(

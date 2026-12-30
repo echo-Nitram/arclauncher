@@ -30,7 +30,30 @@ class Weather {
   final int code;
   final bool isDay;
 
-  const Weather({required this.temperature, required this.maximum, required this.code, required this.isDay});
+  /// Hour of the day at which the rain should end, if it rains now and the
+  /// forecast says so.
+  final int? dryFrom;
+
+  const Weather({
+    required this.temperature,
+    required this.maximum,
+    required this.code,
+    required this.isDay,
+    this.dryFrom,
+  });
+
+  static bool isRain(int code) => (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
+
+  static int? _dryFrom(Map<String, dynamic> json, int code) {
+    final hourly = json['hourly'] as Map?;
+    if (!isRain(code) || hourly == null) return null;
+    final times = hourly['time'] as List, codes = hourly['weather_code'] as List;
+    // The first hour is the current one.
+    for (var i = 1; i < codes.length; i++) {
+      if (codes[i] is num && !isRain((codes[i] as num).toInt())) return DateTime.parse(times[i] as String).hour;
+    }
+    return null;
+  }
 
   factory Weather.fromJson(Map<String, dynamic> json) {
     final current = json['current'] as Map<String, dynamic>;
@@ -42,6 +65,7 @@ class Weather {
       maximum: forecast < temperature ? temperature : forecast,
       code: (current['weather_code'] as num).toInt(),
       isDay: current['is_day'] == 1,
+      dryFrom: _dryFrom(json, (current['weather_code'] as num).toInt()),
     );
   }
 }
@@ -54,6 +78,8 @@ class WeatherService extends ChangeNotifier with WidgetsBindingObserver {
     'longitude': '-56.1645',
     'current': 'temperature_2m,weather_code,is_day',
     'daily': 'temperature_2m_max',
+    'hourly': 'weather_code',
+    'forecast_hours': '12',
     'timezone': 'America/Montevideo',
     'forecast_days': '1',
   });

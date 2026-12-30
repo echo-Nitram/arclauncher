@@ -21,6 +21,7 @@ import 'dart:async';
 import 'package:arclauncher/database.dart';
 import 'package:arclauncher/flauncher_channel.dart';
 import 'package:arclauncher/database_connection.dart';
+import 'package:arclauncher/providers/city_service.dart';
 import 'package:arclauncher/providers/hub_service.dart';
 import 'package:arclauncher/providers/weather_service.dart';
 import 'package:arclauncher/providers/apps_service.dart';
@@ -77,6 +78,9 @@ Future<void> main() async {
         ),
         ChangeNotifierProvider<WeatherService?>(create: (_) => WeatherService()),
         ChangeNotifierProvider<HubService?>(create: (_) => HubService(sharedPreferences)),
+        ChangeNotifierProvider<CityService?>(
+          create: (context) => CityService(sharedPreferences, context.read<WeatherService?>()),
+        ),
       ],
       child: FLauncherApp()
     )

@@ -28,6 +28,7 @@ import 'package:arclauncher/gradients.dart';
 import 'package:arclauncher/models/app.dart';
 import 'package:arclauncher/models/category.dart';
 import 'package:arclauncher/providers/apps_service.dart';
+import 'package:arclauncher/providers/city_service.dart';
 import 'package:arclauncher/providers/clock_service.dart';
 import 'package:arclauncher/providers/hub_service.dart';
 import 'package:arclauncher/providers/launcher_state.dart';
@@ -86,6 +87,8 @@ Future<void> main() async {
         ChangeNotifierProvider<HubService?>(
           create: (_) => HubService(preferences, client: _LocalClient(), search: () async => null),
         ),
+        ChangeNotifierProvider<_PreviewCity>(create: (c) => _PreviewCity(preferences, c.read<WeatherService?>())),
+        ListenableProxyProvider<_PreviewCity, CityService?>(update: (_, city, __) => city),
       ],
       child: const _Television(child: FLauncherApp()),
     ),
@@ -100,8 +103,10 @@ class _Television extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: Colors.black,
-    child: SizedBox.expand(
-      child: FittedBox(
+    child: Column(
+      children: [
+        Expanded(
+          child: FittedBox(
         child: SizedBox.fromSize(
           size: _screen,
           child: MediaQuery(
@@ -113,9 +118,79 @@ class _Television extends StatelessWidget {
             child: child,
           ),
         ),
-      ),
+          ),
+        ),
+        const Directionality(textDirection: TextDirection.ltr, child: _SceneBar()),
+      ],
     ),
   );
+}
+
+/// Lets the preview show any place, hour and weather. It is not in the television.
+class _PreviewCity extends CityService {
+  CityPlace? place;
+  DayMoment? moment;
+  CitySky? sky;
+
+  _PreviewCity(super.preferences, super.weather) {
+    // The same choices in the address, to share or test a scene.
+    final query = Uri.base.queryParameters;
+    place = CityPlace.values.asNameMap()[query['lugar']];
+    moment = DayMoment.values.asNameMap()[query['hora']];
+    sky = CitySky.values.asNameMap()[query['clima']];
+  }
+
+  @override
+  CityScene get scene {
+    final real = super.scene;
+    return CityScene(place ?? real.place, moment ?? real.moment, sky ?? real.sky);
+  }
+
+  void choose(void Function() change) {
+    change();
+    notifyListeners();
+  }
+}
+
+class _SceneBar extends StatelessWidget {
+  const _SceneBar();
+
+  T? _next<T>(List<T> values, T? current) =>
+      current == null ? values.first : values.elementAtOrNull(values.indexOf(current) + 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final city = context.watch<_PreviewCity>();
+    Widget chip(String label, String? value, VoidCallback onTap) => MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.all(5),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          decoration: BoxDecoration(
+            color: value == null ? const Color(0xFF242424) : const Color(0xFF5A4A24),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '$label: ${value ?? 'real'}',
+            style: const TextStyle(fontFamily: 'Figtree', color: Color(0xFFE8E4DA), fontSize: 13),
+          ),
+        ),
+      ),
+    );
+    return SizedBox(
+      height: 38,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          chip('Lugar', city.place?.name, () => city.choose(() => city.place = _next(CityPlace.values, city.place))),
+          chip('Hora', city.moment?.name, () => city.choose(() => city.moment = _next(DayMoment.values, city.moment))),
+          chip('Clima', city.sky?.name, () => city.choose(() => city.sky = _next(CitySky.values, city.sky))),
+        ],
+      ),
+    );
+  }
 }
 
 class _LocalClient extends http.BaseClient {

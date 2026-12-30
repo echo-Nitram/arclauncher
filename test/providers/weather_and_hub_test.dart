@@ -207,7 +207,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pump(const Duration(milliseconds: 300));
       expect(fake.commands.skip(2), ['b power {"on":false}', 'c power {"on":false}']);
-      expect(find.text('Not reachable'), findsOneWidget);
+      expect(find.text('Not reachable'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
       hub.dispose();
     });
@@ -327,7 +327,7 @@ void main() {
         final fake = _FakeHub()..panel = [heater()];
         final hub = await connect(tester, fake);
         await pumpPanel(tester, hub);
-        expect(find.text('Comedor'), findsOneWidget);
+        expect(find.text('Devices'), findsOneWidget);
         await press(tester, [ok]);
         await press(tester, [ok]);
         await press(tester, [down, right]);
