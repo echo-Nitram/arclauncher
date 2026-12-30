@@ -32,7 +32,6 @@
 /build/
 
 # Web related
-lib/generated_plugin_registrant.dart
 
 # Symbolication related
 app.*.symbols
@@ -99,3 +98,6 @@ android/fastlane/report.xml
 android/fastlane/google_play_api_key.json
 android/fastlane/README.md
 
+
+# Compiled local preview
+/preview/web/

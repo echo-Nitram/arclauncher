@@ -20,6 +20,7 @@ import 'dart:async';
 
 import 'package:arclauncher/database.dart';
 import 'package:arclauncher/flauncher_channel.dart';
+import 'package:arclauncher/database_connection.dart';
 import 'package:arclauncher/providers/hub_service.dart';
 import 'package:arclauncher/providers/weather_service.dart';
 import 'package:arclauncher/providers/apps_service.dart';

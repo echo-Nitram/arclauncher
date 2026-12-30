@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'package:drift/native.dart';
 import 'package:arclauncher/database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/drift.dart' hide isNull;
@@ -23,7 +24,7 @@ import 'package:drift/drift.dart' hide isNull;
 void main() {
   late FLauncherDatabase database;
   setUp(() {
-    database = FLauncherDatabase.inMemory();
+    database = FLauncherDatabase(DatabaseConnection(NativeDatabase.memory()));
   });
 
   tearDown(() async {

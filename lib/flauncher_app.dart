@@ -20,6 +20,7 @@ import 'package:arclauncher/actions.dart';
 import 'package:arclauncher/providers/apps_service.dart';
 import 'package:arclauncher/providers/settings_service.dart';
 import 'package:arclauncher/providers/launcher_state.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -66,6 +67,13 @@ class FLauncherApp extends StatelessWidget
       ),
       shortcuts: {
         ...WidgetsApp.defaultShortcuts,
+        // In the local preview the browser would scroll instead of moving the focus.
+        if (kIsWeb) ...const {
+          SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(TraversalDirection.up),
+          SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(TraversalDirection.down),
+          SingleActivator(LogicalKeyboardKey.arrowLeft): DirectionalFocusIntent(TraversalDirection.left),
+          SingleActivator(LogicalKeyboardKey.arrowRight): DirectionalFocusIntent(TraversalDirection.right),
+        },
         const SingleActivator(LogicalKeyboardKey.escape): _backIntents,
         const SingleActivator(LogicalKeyboardKey.gameButtonB): _backIntents,
         const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent()

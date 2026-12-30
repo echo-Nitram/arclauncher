@@ -19,11 +19,15 @@
 import 'dart:io';
 
 import 'package:arclauncher/providers/clock_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'animated_character.dart';
+
+// Platform is not available in the local preview, which runs in a browser.
+String get _localeName => kIsWeb ? 'es' : Platform.localeName;
 
 class DateTimeWidget extends StatefulWidget {
   final Duration?   updateInterval;
@@ -55,7 +59,7 @@ class _DateTimeWidgetState extends State<DateTimeWidget>
   void initState() {
     super.initState();
 
-    _dateFormat = DateFormat(widget._dateTimeFormatString, Platform.localeName);
+    _dateFormat = DateFormat(widget._dateTimeFormatString, _localeName);
     _interval = widget.updateInterval ?? _defaultInterval();
     _clock = context.read<ClockService>();
     _now = _clock.now;
@@ -79,7 +83,7 @@ class _DateTimeWidgetState extends State<DateTimeWidget>
 
     // Update format if it changed
     if (oldWidget._dateTimeFormatString != widget._dateTimeFormatString) {
-      _dateFormat = DateFormat(widget._dateTimeFormatString, Platform.localeName);
+      _dateFormat = DateFormat(widget._dateTimeFormatString, _localeName);
       setState(() {
         _now = _clock.now;
         _formattedNow = _dateFormat.format(_now);

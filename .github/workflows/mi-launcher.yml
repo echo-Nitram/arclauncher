@@ -38,6 +38,17 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
+      # Vista previa para probar en la PC, sin la tele (ver preview/README.md).
+      - name: Compilar vista previa
+        run: |
+          flutter build web --release -t lib/main_preview.dart --no-web-resources-cdn
+          cp -r build/web preview/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi-launcher-vista-previa
+          path: preview/
+          retention-days: 14
+          if-no-files-found: error
       - name: Preparar firma
         env:
           SIGNING_JKS_FILE_BASE64: ${{ secrets.SIGNING_JKS_FILE_BASE64 }}

@@ -16,13 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import 'dart:io';
-
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
-import 'package:flutter/foundation.dart' as foundation;
-import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
 
 import 'package:arclauncher/models/app.dart';
 import 'package:arclauncher/models/category.dart';
@@ -93,8 +87,6 @@ class FLauncherDatabase extends _$FLauncherDatabase
   late final bool wasCreated;
 
   FLauncherDatabase(DatabaseConnection super.databaseConnection);
-
-  FLauncherDatabase.inMemory() : super(LazyDatabase(() => NativeDatabase.memory()));
 
   @override
   int get schemaVersion => 10;
@@ -312,9 +304,3 @@ class FLauncherDatabase extends _$FLauncherDatabase
     return result.read(maxExpression);
   }
 }
-
-DatabaseConnection connect() => DatabaseConnection.delayed(() async {
-      final dbFolder = await getApplicationDocumentsDirectory();
-      final file = File(path.join(dbFolder.path, 'db.sqlite'));
-      return DatabaseConnection(NativeDatabase(file, logStatements: foundation.kDebugMode));
-    }());
