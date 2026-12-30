@@ -16,8 +16,8 @@ HUB = ("127.0.0.1", 8420)
 WEB = Path(__file__).resolve().parent / "web"
 # Lo unico que necesita la vista previa: leer los aparatos y manejarlos.
 ALLOWED = {
-    "GET": re.compile(r"/api/devices|/api/panel(\?refresh=[\w%,-]+)?"),
-    "POST": re.compile(r"/api/devices/[\w-]+/(power|brightness|call)|/api/devices/locate|/api/panel/[\w%-]+/\w+"),
+    "GET": re.compile(r"/api/devices|/api/scenes|/api/panel(\?refresh=[\w%,-]+)?"),
+    "POST": re.compile(r"/api/devices/[\w-]+/(power|brightness|call)|/api/devices/locate|/api/panel/[\w%-]+/\w+|/api/scenes/[\w-]+/run"),
 }
 
 
