@@ -442,6 +442,8 @@ class _DeviceRowState extends State<_DeviceRow> {
     'speaker': Icons.speaker_outlined,
     'bell': Icons.notifications_none,
     'person': Icons.person_outline,
+    'climate': Icons.ac_unit,
+    'plug': Icons.power_outlined,
   };
   bool _focused = false;
 
