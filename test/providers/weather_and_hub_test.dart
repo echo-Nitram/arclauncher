@@ -24,11 +24,20 @@ class _FakeHub {
   bool rejects = false;
   bool movedLamp = false;
   int searches = 0;
+  List<Map<String, dynamic>>? panel;
+  String? refusal;
+  final List<String> panelQueries = [];
 
   late final client = MockClient((request) async {
     hosts.add(request.url.host);
     if (!up) throw http.ClientException('down');
     if (request.method == 'GET') {
+      if (request.url.path == '/api/panel') {
+        panelQueries.add(request.url.query);
+        return panel == null
+            ? http.Response('', 404)
+            : http.Response.bytes(utf8.encode(jsonEncode({'version': 1, 'devices': panel})), 200);
+      }
       return http.Response.bytes(
         utf8.encode(
           jsonEncode({
@@ -43,6 +52,12 @@ class _FakeHub {
       );
     }
     final parts = request.url.pathSegments;
+    if (parts[1] == 'panel') {
+      commands.add('${parts[2]} ${parts[3]} ${request.body}');
+      return refusal == null
+          ? http.Response('{"ok":true}', 200)
+          : http.Response.bytes(utf8.encode(jsonEncode({'detail': refusal})), 400);
+    }
     if (parts.last == 'locate') {
       searches++;
       await Future<void>.delayed(const Duration(seconds: 3));
@@ -265,6 +280,106 @@ void main() {
         'c call {"method":"sleep_timer","params":{"minutes":30}}',
       ]);
       hub.dispose();
+    });
+
+    group('with any device', () {
+      Map<String, dynamic> heater() => {
+        'id': 'h',
+        'name': 'Estufa',
+        'type': 'heater',
+        'icon': 'device',
+        'room': 'Comedor',
+        'available': true,
+        'summary': 'Prendida',
+        'controls': [
+          {'id': 'power', 'kind': 'toggle', 'label': 'Prendida', 'value': true},
+          {'id': 'level', 'kind': 'range', 'label': 'Nivel', 'value': 95, 'min': 0, 'max': 100, 'step': 10, 'unit': '%'},
+          {
+            'id': 'mode',
+            'kind': 'choice',
+            'label': 'Modo',
+            'value': 'eco',
+            'options': [
+              {'value': 'eco', 'label': 'Eco'},
+              {'value': 'max', 'label': 'Fuerte'},
+            ],
+          },
+          {'id': 'volume', 'kind': 'step', 'label': 'Volumen'},
+          {'id': 'boost', 'kind': 'action', 'label': 'Impulso'},
+          {'id': 'temp', 'kind': 'info', 'label': 'Temperatura', 'text': '21'},
+          {'id': 'x', 'kind': 'something_newer', 'label': 'Futuro'},
+        ],
+      };
+
+      Future<void> press(WidgetTester tester, List<LogicalKeyboardKey> keys) async {
+        for (final key in keys) {
+          await tester.sendKeyEvent(key);
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      const down = LogicalKeyboardKey.arrowDown, right = LogicalKeyboardKey.arrowRight;
+      const ok = LogicalKeyboardKey.select;
+
+      testWidgets('handles kinds that the app does not know', (tester) async {
+        final fake = _FakeHub()..panel = [heater()];
+        final hub = await connect(tester, fake);
+        await pumpPanel(tester, hub);
+        expect(find.text('Comedor'), findsOneWidget);
+        await press(tester, [ok]);
+        await press(tester, [ok]);
+        await press(tester, [down, right]);
+        await press(tester, [down, right, ok]);
+        await press(tester, [down, LogicalKeyboardKey.arrowLeft]);
+        await press(tester, [down, ok]);
+        expect(find.text('Done'), findsOneWidget);
+        await press(tester, [down, ok, down, ok]);
+        expect(find.text('Futuro'), findsOneWidget);
+        expect(fake.commands, [
+          'h power {"value":false}',
+          'h level {"value":100}',
+          'h mode {"value":"max"}',
+          'h volume {"value":-1}',
+          'h boost {"value":null}',
+        ]);
+        expect(fake.panelQueries.last, 'refresh=h');
+        expect(tester.takeException(), isNull);
+        hub.dispose();
+      });
+
+      testWidgets('shows the reason that the hub gives', (tester) async {
+        final fake = _FakeHub()
+          ..panel = [heater()]
+          ..refusal = 'Necesita la mopa puesta';
+        final hub = await connect(tester, fake);
+        await pumpPanel(tester, hub);
+        await press(tester, [ok, ok]);
+        expect(find.text('Necesita la mopa puesta'), findsOneWidget);
+        hub.dispose();
+      });
+
+      testWidgets('notices the devices added to the hub', (tester) async {
+        final fake = _FakeHub()..panel = [heater()];
+        final hub = await connect(tester, fake);
+        expect(hub.newDevices, isEmpty);
+
+        fake.panel = [heater(), heater()..addAll({'id': 'n', 'name': 'Enchufe', 'room': 'Otros'})];
+        await tester.pump(const Duration(minutes: 2));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(hub.newDevices, {'n'});
+
+        await pumpPanel(tester, hub);
+        hub.openPanel();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Enchufe'), findsOneWidget);
+        expect(find.text('New'), findsOneWidget);
+        hub.closePanel();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(hub.newDevices, isEmpty);
+        hub.dispose();
+      });
     });
 
     testWidgets('offers to search again without a hub', (tester) async {

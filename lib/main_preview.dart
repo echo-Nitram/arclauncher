@@ -123,7 +123,7 @@ class _LocalClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
-    final local = http.Request(request.method, Uri.base.resolve('/hub${request.url.path}'));
+    final local = http.Request(request.method, Uri.base.resolve('/hub${request.url.path}${request.url.hasQuery ? '?${request.url.query}' : ''}'));
     local.headers.addAll(request.headers);
     if (request is http.Request) local.bodyBytes = request.bodyBytes;
     return _client.send(local);

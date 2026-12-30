@@ -122,11 +122,118 @@ class LampFeatures {
   );
 }
 
-/// Controls the lamps through the home hub that runs on a computer of the
+/// Something that a device of the hub can do or tell. The hub describes it, so
+/// that this app needs to know nothing about the kinds of devices.
+class HubControl {
+  final String id;
+
+  /// One of: toggle, range, choice, step, action, info.
+  final String kind;
+  final String label;
+  final Object? value;
+  final int min;
+  final int max;
+  final int step;
+  final String unit;
+  final List<({Object value, String label})> options;
+
+  const HubControl({
+    required this.id,
+    required this.kind,
+    required this.label,
+    this.value,
+    this.min = 0,
+    this.max = 100,
+    this.step = 10,
+    this.unit = '',
+    this.options = const [],
+  });
+
+  factory HubControl.fromJson(Map<dynamic, dynamic> json) => HubControl(
+    id: json['id'].toString(),
+    kind: json['kind'].toString(),
+    label: json['label'].toString(),
+    value: json['kind'] == 'info' ? json['text'] : json['value'],
+    min: (json['min'] as num?)?.toInt() ?? 0,
+    max: (json['max'] as num?)?.toInt() ?? 100,
+    step: (json['step'] as num?)?.toInt() ?? 10,
+    unit: json['unit']?.toString() ?? '',
+    options: [
+      for (final o in (json['options'] as List?) ?? const []) (value: o['value'] as Object, label: o['label'].toString()),
+    ],
+  );
+
+  HubControl withValue(Object? value) => HubControl(
+    id: id,
+    kind: kind,
+    label: label,
+    value: value,
+    min: min,
+    max: max,
+    step: step,
+    unit: unit,
+    options: options,
+  );
+}
+
+class HubDevice {
+  final String id;
+  final String name;
+  final String icon;
+  final String room;
+  final bool available;
+  final String summary;
+  final List<HubControl> controls;
+
+  /// Lamps have controls of their own.
+  final HubLight? light;
+
+  const HubDevice({
+    required this.id,
+    required this.name,
+    this.icon = 'device',
+    this.room = '',
+    this.available = true,
+    this.summary = '',
+    this.controls = const [],
+    this.light,
+  });
+
+  /// Null for what an older hub, which describes no controls, cannot offer.
+  static HubDevice? fromJson(Map<String, dynamic> json) {
+    final light = HubLight.fromJson(json);
+    final controls = json['controls'] as List?;
+    if (light == null && controls == null) return null;
+    return HubDevice(
+      id: json['id'].toString(),
+      name: json['name'].toString(),
+      icon: json['icon']?.toString() ?? 'light',
+      room: json['room']?.toString() ?? '',
+      available: json['available'] as bool? ?? light!.reachable,
+      summary: json['summary']?.toString() ?? '',
+      controls: [for (final c in controls ?? const []) HubControl.fromJson(c as Map)],
+      light: light,
+    );
+  }
+
+  HubDevice copyWith({HubLight? light, List<HubControl>? controls}) => HubDevice(
+    id: id,
+    name: name,
+    icon: icon,
+    room: room,
+    available: available,
+    summary: summary,
+    controls: controls ?? this.controls,
+    light: light ?? this.light,
+  );
+}
+
+/// Controls the devices of the house through the home hub that runs on a computer of the
 /// network. The hub keeps the credentials of the lamps; none are stored here.
 class HubService extends ChangeNotifier with WidgetsBindingObserver {
   static const port = 8420;
   static const _hostKey = 'hub_host';
+  static const _knownKey = 'hub_known_devices';
   static const _homeInterval = Duration(minutes: 2);
   static const _panelInterval = Duration(seconds: 12);
 
@@ -138,10 +245,14 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   final http.Client _client;
   final Future<String?> Function() _search;
 
-  List<HubLight> _lights = const [];
+  List<HubDevice> _devices = const [];
+
+  /// Devices whose state the hub has to read again before answering.
+  final Set<String> _touched = {};
   bool _connected = false;
   bool _loading = false;
-  bool _failed = false;
+  String? _failure;
+  String? _done;
   bool _locating = false;
   bool _panelOpen = false;
   bool _disposed = false;
@@ -158,7 +269,14 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     refresh();
   }
 
-  List<HubLight> get lights => _lights;
+  List<HubDevice> get devices => _devices;
+  List<HubLight> get lights => [for (final d in _devices) ?d.light];
+
+  /// Devices added to the hub since the panel was last opened.
+  Set<String> get newDevices {
+    final known = _preferences.getStringList(_knownKey);
+    return known == null ? const {} : _devices.map((d) => d.id).toSet().difference(known.toSet());
+  }
   bool get connected => _connected;
   bool get loading => _loading;
 
@@ -166,12 +284,18 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   bool get locating => _locating;
 
   /// Whether the last command was not carried out.
-  bool get failed => _failed;
-  int get lightsOn => _lights.where((l) => l.on == true).length;
+  bool get failed => _failure != null;
+
+  /// What the hub said about it, if anything.
+  String get failure => _failure ?? '';
+
+  /// Last action carried out, as device/control.
+  String? get done => _done;
+  int get lightsOn => lights.where((l) => l.on == true).length;
 
   void openPanel() {
     _panelOpen = true;
-    _failed = false;
+    _failure = _done = null;
     unawaited(_openPanel());
   }
 
@@ -184,14 +308,15 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   /// them by itself after a while; this asks it to do so right away.
   Future<void> locate() async {
     final uri = _uri('/api/devices/locate');
-    if (_locating || !_connected || uri == null || _lights.every((l) => l.reachable)) return;
+    if (_locating || !_connected || uri == null || _devices.every((d) => d.available)) return;
     _locating = true;
     _notify();
     try {
       await _client.post(uri).timeout(const Duration(seconds: 20));
     } catch (e) {
-      debugPrint('Lamps not located: $e');
+      debugPrint('Devices not located: $e');
     }
+    _touched.addAll(_devices.where((d) => !d.available).map((d) => d.id));
     await refresh();
     _locating = false;
     _notify();
@@ -199,6 +324,10 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
 
   void closePanel() {
     _panelOpen = false;
+    if (newDevices.isNotEmpty) {
+      _preferences.setStringList(_knownKey, [..._preferences.getStringList(_knownKey)!, ...newDevices]);
+      _notify();
+    }
     _schedule();
   }
 
@@ -208,21 +337,26 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     _timer?.cancel();
     scheduleMicrotask(_notify);
     final commands = _commands;
-    var lights = await _fetchLights();
-    if (lights == null && _maySearch(searchNow)) {
+    var devices = await _fetchDevices();
+    if (devices == null && _maySearch(searchNow)) {
       _lastSearch = DateTime.now();
       final host = await _search();
       if (host != null && !_disposed) {
         await _preferences.setString(_hostKey, host);
-        lights = await _fetchLights();
+        devices = await _fetchDevices();
       }
     }
     _loading = false;
     if (_disposed) return;
-    _connected = lights != null;
+    _connected = devices != null;
     // An answer requested before a command would undo it on screen.
     final current = commands == _commands && _pending.isEmpty && _sending == 0;
-    if (lights != null && current) _lights = lights;
+    if (devices != null && current) {
+      _devices = devices;
+      if (!_preferences.containsKey(_knownKey)) {
+        _preferences.setStringList(_knownKey, [for (final d in devices) d.id]);
+      }
+    }
     _schedule();
     if (!current) {
       _timer?.cancel();
@@ -236,7 +370,27 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     await _setPower([light], !light.on!);
   }
 
-  Future<void> turnAllOff() => _setPower(_lights.where((l) => l.on == true).toList(), false);
+  Future<void> turnAllOff() => _setPower(lights.where((l) => l.on == true).toList(), false);
+
+  /// The meaning of the value depends on the kind of control.
+  Future<void> run(HubDevice device, HubControl control, [Object? value]) async {
+    Future<String?> send() => _post('/api/panel/${device.id}/${control.id}', {'value': value});
+    if (!const ['step', 'action'].contains(control.kind)) {
+      _replaceDevice(
+        device.id,
+        (d) => d.copyWith(controls: [for (final c in d.controls) c.id == control.id ? c.withValue(value) : c]),
+      );
+    }
+    if (control.kind == 'range') return _sendLast(device.id, control.id, send);
+    _commands++;
+    _failure = _done = null;
+    _notify();
+    _sending++;
+    final failure = await send();
+    _sending--;
+    if (failure == null) _done = '${device.id}/${control.id}';
+    _finish([device.id], failure);
+  }
 
   /// Sends only the last value when the key is pressed several times.
   void changeBrightness(HubLight light, int step) {
@@ -244,7 +398,7 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
     final level = (light.brightness + step).clamp(10, 100);
     if (level == light.brightness) return;
     _replace(light.id, (l) => l.copyWith(brightness: level));
-    _sendLast(light.id, 'brightness', () => _post(light.id, 'brightness', {'level': level}));
+    _sendLast(light.id, 'brightness', () => _post('/api/devices/${light.id}/brightness', {'level': level}));
   }
 
   void setColor(HubLight light, int rgb) {
@@ -286,84 +440,98 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
       _replace(id, (l) => l.features == null ? l : l.copyWith(on: on ? true : null, features: change(l.features!)));
 
   void _callLast(String id, String kind, String method, Map<String, Object> params) =>
-      _sendLast(id, kind, () => _post(id, 'call', {'method': method, 'params': params}));
+      _sendLast(id, kind, () => _post('/api/devices/$id/call', {'method': method, 'params': params}));
 
-  void _sendLast(String id, String kind, Future<bool> Function() send) {
+  void _sendLast(String id, String kind, Future<String?> Function() send) {
     _commands++;
-    _failed = false;
+    _failure = _done = null;
     final key = '$id/$kind';
     _pending.remove(key)?.cancel();
     _pending[key] = Timer(const Duration(milliseconds: 350), () async {
       _pending.remove(key);
       _sending++;
-      final ok = await send();
+      final failure = await send();
       _sending--;
-      _finish(ok);
+      _finish([id], failure);
     });
   }
 
   Future<void> _setPower(List<HubLight> lights, bool on) async {
     if (lights.isEmpty) return;
     _commands++;
-    _failed = false;
+    _failure = _done = null;
     for (final light in lights) {
       _pending.remove('${light.id}/brightness')?.cancel();
       _pending.remove('${light.id}/light')?.cancel();
       _replace(light.id, (l) => l.copyWith(on: on));
     }
     _sending++;
-    final results = await Future.wait(lights.map((l) => _post(l.id, 'power', {'on': on})));
+    final results = await Future.wait(lights.map((l) => _post('/api/devices/${l.id}/power', {'on': on})));
     _sending--;
-    _finish(results.every((ok) => ok));
+    _finish([for (final l in lights) l.id], results.nonNulls.firstOrNull);
   }
 
-  void _finish(bool ok) {
+  void _finish(List<String> ids, String? failure) {
     if (_disposed) return;
     _commands++;
-    if (!ok) {
-      _failed = true;
-      _notify();
-    }
-    // Shows what the lamps really did.
+    _touched.addAll(ids);
+    _failure = failure;
+    _notify();
+    // Shows what the devices really did.
     refresh();
   }
 
-  void _replace(String id, HubLight Function(HubLight) change) {
-    _lights = [for (final l in _lights) l.id == id ? change(l) : l];
+  void _replace(String id, HubLight Function(HubLight) change) =>
+      _replaceDevice(id, (d) => d.light == null ? d : d.copyWith(light: change(d.light!)));
+
+  void _replaceDevice(String id, HubDevice Function(HubDevice) change) {
+    _devices = [for (final d in _devices) d.id == id ? change(d) : d];
     _notify();
   }
 
-  Uri? _uri(String path) {
+  Uri? _uri(String path, [Map<String, String>? query]) {
     final host = _preferences.getString(_hostKey);
-    return host == null ? null : Uri.http('$host:$port', path);
+    return host == null ? null : Uri.http('$host:$port', path, query);
   }
 
-  Future<List<HubLight>?> _fetchLights() async {
-    final uri = _uri('/api/devices');
+  Future<List<HubDevice>?> _fetchDevices() async {
+    final touched = {..._touched};
+    var uri = _uri('/api/panel', touched.isEmpty ? null : {'refresh': touched.join(',')});
     if (uri == null) return null;
     try {
-      // The hub waits for the lamps that do not answer.
-      final response = await _client.get(uri).timeout(const Duration(seconds: 20));
+      var response = await _client.get(uri).timeout(const Duration(seconds: 20));
+      if (response.statusCode == 404) {
+        // An older hub: only the lights can be handled.
+        uri = _uri('/api/devices')!;
+        response = await _client.get(uri).timeout(const Duration(seconds: 20));
+      }
       if (response.statusCode != 200) return null;
       final devices = (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['devices'] as List;
-      return devices.map((d) => HubLight.fromJson((d as Map).cast())).whereType<HubLight>().toList();
+      final result = devices.map((d) => HubDevice.fromJson((d as Map).cast())).whereType<HubDevice>().toList();
+      _touched.removeAll(touched);
+      return result;
     } catch (e) {
       debugPrint('Hub not available: $e');
       return null;
     }
   }
 
-  Future<bool> _post(String id, String action, Map<String, Object> body) async {
-    final uri = _uri('/api/devices/$id/$action');
-    if (uri == null) return false;
+  /// Returns what went wrong, or null.
+  Future<String?> _post(String path, Map<String, Object?> body) async {
+    final uri = _uri(path);
+    if (uri == null) return '';
     try {
       final response = await _client
           .post(uri, headers: {'content-type': 'application/json'}, body: jsonEncode(body))
           .timeout(_commandTimeout);
-      return response.statusCode == 200;
+      if (response.statusCode == 200) return null;
+      // Only the reasons given for a wrong request are meant to be read.
+      return response.statusCode == 400
+          ? (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['detail'].toString()
+          : '';
     } catch (e) {
       debugPrint('Hub command failed: $e');
-      return false;
+      return '';
     }
   }
 

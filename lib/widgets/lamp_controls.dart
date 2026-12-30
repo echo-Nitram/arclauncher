@@ -173,7 +173,7 @@ class _LampControlsState extends State<LampControls> {
                 autofocus: true,
                 onMove: (step) => widget.hub.changeBrightness(light, step * 10),
                 onSelect: () => widget.hub.toggle(light),
-                child: _Bar(value: on ? light.brightness / 100 : 0),
+                child: ControlBar(value: on ? light.brightness / 100 : 0),
               ),
               _line(
                 texts.color,
@@ -212,7 +212,7 @@ class _LampControlsState extends State<LampControls> {
                 texts.helpChoose,
                 onMove: (step) => setState(() => _preset = (_preset + step) % _presets.length),
                 onSelect: () => widget.hub.setPreset(light, _presets.keys.elementAt(_preset)),
-                child: _Chips(labels: [for (final p in _presets.values) p.text(texts.es)], selected: _preset),
+                child: ControlChips(labels: [for (final p in _presets.values) p.text(texts.es)], selected: _preset),
               ),
               _line(
                 texts.effect,
@@ -225,7 +225,7 @@ class _LampControlsState extends State<LampControls> {
                   // "Stop" is the first option as long as an effect runs.
                   setState(() => _effect = 0);
                 },
-                child: _Chips(labels: effects, selected: effect),
+                child: ControlChips(labels: effects, selected: effect),
               ),
               _line(
                 texts.night,
@@ -244,7 +244,7 @@ class _LampControlsState extends State<LampControls> {
         ),
         const SizedBox(height: 8),
         Text(
-          widget.hub.failed ? texts.failed : _help ?? '',
+          widget.hub.failed ? (widget.hub.failure.isEmpty ? texts.failed : widget.hub.failure) : _help ?? '',
           textAlign: TextAlign.center,
           style: TextStyle(color: widget.hub.failed ? _accent : _muted, fontSize: 13),
         ),
@@ -260,7 +260,7 @@ class _LampControlsState extends State<LampControls> {
     ValueChanged<int>? onMove,
     VoidCallback? onSelect,
     Widget? child,
-  }) => _Line(
+  }) => ControlLine(
     key: ValueKey(title),
     title: title,
     value: value,
@@ -272,7 +272,8 @@ class _LampControlsState extends State<LampControls> {
   );
 }
 
-class _Line extends StatefulWidget {
+/// One function of a device, handled with left, right and OK.
+class ControlLine extends StatefulWidget {
   final String title;
   final String value;
   final bool autofocus;
@@ -281,7 +282,7 @@ class _Line extends StatefulWidget {
   final VoidCallback onFocus;
   final Widget? child;
 
-  const _Line({
+  const ControlLine({
     super.key,
     required this.title,
     required this.value,
@@ -293,10 +294,10 @@ class _Line extends StatefulWidget {
   });
 
   @override
-  State<_Line> createState() => _LineState();
+  State<ControlLine> createState() => _ControlLineState();
 }
 
-class _LineState extends State<_Line> {
+class _ControlLineState extends State<ControlLine> {
   bool _focused = false;
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
@@ -361,10 +362,10 @@ class _LineState extends State<_Line> {
   );
 }
 
-class _Bar extends StatelessWidget {
+class ControlBar extends StatelessWidget {
   final double value;
 
-  const _Bar({required this.value});
+  const ControlBar({super.key, required this.value});
 
   @override
   Widget build(BuildContext context) => LinearProgressIndicator(
@@ -435,11 +436,11 @@ class _WhiteScale extends StatelessWidget {
   );
 }
 
-class _Chips extends StatelessWidget {
+class ControlChips extends StatelessWidget {
   final List<String> labels;
   final int selected;
 
-  const _Chips({required this.labels, required this.selected});
+  const ControlChips({super.key, required this.labels, required this.selected});
 
   @override
   Widget build(BuildContext context) => Wrap(

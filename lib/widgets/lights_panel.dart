@@ -18,6 +18,7 @@
 
 import 'package:arclauncher/providers/hub_service.dart';
 import 'package:arclauncher/widgets/app_bar_focus_ring.dart';
+import 'package:arclauncher/widgets/device_controls.dart';
 import 'package:arclauncher/widgets/lamp_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,30 +41,33 @@ class LightsTexts {
 
   factory LightsTexts.of(BuildContext context) => LightsTexts(Localizations.localeOf(context));
 
-  String get title => _es ? 'Luces' : 'Lights';
+  String get title => _es ? 'Casa' : 'Home';
+  String get newDevice => _es ? 'Nuevo' : 'New';
+  String get others => _es ? 'Otros' : 'Others';
   String get off => _es ? 'Apagada' : 'Off';
   String get unreachable => _es ? 'Sin conexión' : 'Not reachable';
   String get locating => _es ? 'Buscando…' : 'Searching…';
-  String get allOff => _es ? 'Apagar todas' : 'Turn all off';
+  String get allOff => _es ? 'Apagar todas las luces' : 'Turn all lights off';
   String get more => _es ? 'Color y efectos  ›' : 'Color and effects  ›';
   String get searching => _es ? 'Buscando tu hub…' : 'Looking for your hub…';
   String get retry => _es ? 'Buscar de nuevo' : 'Search again';
   String get noHub => _es
       ? 'No encuentro tu hub. Fijate que la computadora esté prendida y en la misma red.'
       : 'Your hub was not found. Check that the computer is on and in the same network.';
-  String get failed => _es ? 'La luz no respondió. Probá de nuevo.' : 'The light did not answer. Try again.';
-  String get help => _es ? 'OK prende y apaga  ·  ◀ ▶ cambia el brillo' : 'OK switches  ·  ◀ ▶ changes brightness';
+  String get failed => _es ? 'No respondió. Probá de nuevo.' : 'It did not answer. Try again.';
+  String get helpLight => _es ? 'OK prende y apaga  ·  ◀ ▶ cambia el brillo' : 'OK switches  ·  ◀ ▶ changes brightness';
+  String get helpDevice => _es ? 'OK muestra lo que puede hacer' : 'OK shows what it can do';
 
   String summary(HubService hub) {
-    if (!hub.connected || !hub.lights.any((l) => l.reachable)) return title;
-    final n = hub.lightsOn;
-    if (n == 0) return _es ? 'Luces apagadas' : 'Lights off';
-    if (_es) return n == 1 ? '1 luz prendida' : '$n luces prendidas';
-    return n == 1 ? '1 light on' : '$n lights on';
+    if (hub.connected && hub.newDevices.isNotEmpty) return '$title · ${_es ? 'aparato nuevo' : 'new device'}';
+    final n = hub.connected ? hub.lightsOn : 0;
+    if (n == 0) return title;
+    if (_es) return '$title · ${n == 1 ? '1 luz' : '$n luces'}';
+    return '$title · ${n == 1 ? '1 light' : '$n lights'}';
   }
 }
 
-/// Opens the lights panel from the status bar.
+/// Opens the panel of the house from the status bar.
 class LightsButton extends StatelessWidget {
   const LightsButton({super.key});
 
@@ -81,7 +85,7 @@ class LightsButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            hub.lightsOn > 0 ? Icons.lightbulb : Icons.lightbulb_outline,
+            hub.lightsOn > 0 ? Icons.home : Icons.home_outlined,
             size: 20,
             color: _accent,
             shadows: shadows,
@@ -125,24 +129,25 @@ class LightsPanel extends StatefulWidget {
 }
 
 class _LightsPanelState extends State<LightsPanel> {
-  /// Lamp whose color and effects are shown, if any.
-  String? _lampId;
-  String? _lastLampId;
+  /// Device whose functions are shown, if any.
+  String? _openId;
+  String? _lastOpenId;
+  String? _help;
 
   HubService get hub => widget.hub;
 
-  void _openLamp(String? id) => setState(() {
-    _lastLampId = id ?? _lampId;
-    _lampId = id;
+  void _open(String? id) => setState(() {
+    _lastOpenId = id ?? _openId;
+    _openId = id;
   });
 
   @override
   Widget build(BuildContext context) {
     final texts = LightsTexts.of(context);
     return PopScope(
-      canPop: _lampId == null,
+      canPop: _openId == null,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) _openLamp(null);
+        if (!popped) _open(null);
       },
       child: Material(
         color: _panel,
@@ -154,21 +159,23 @@ class _LightsPanelState extends State<LightsPanel> {
             child: ListenableBuilder(
               listenable: hub,
               builder: (context, _) {
-                final lamp = hub.connected ? hub.lights.where((l) => l.id == _lampId).firstOrNull : null;
+                final device = hub.connected ? hub.devices.where((d) => d.id == _openId).firstOrNull : null;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      lamp?.name ?? texts.title,
+                      device?.name ?? texts.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _light, fontSize: lamp == null ? 28 : 22, fontWeight: FontWeight.w700),
+                      style: TextStyle(color: _light, fontSize: device == null ? 28 : 22, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 12),
                     Expanded(
-                      child: lamp?.features == null
+                      child: device == null
                           ? _content(texts)
-                          : LampControls(key: ValueKey('lamp_${lamp!.id}'), hub: hub, light: lamp),
+                          : device.light?.features != null
+                          ? LampControls(key: ValueKey('lamp_${device.id}'), hub: hub, light: device.light!)
+                          : DeviceControls(key: ValueKey('device_${device.id}'), hub: hub, device: device),
                     ),
                   ],
                 );
@@ -199,51 +206,93 @@ class _LightsPanelState extends State<LightsPanel> {
         ],
       );
     }
-    // The reachable lamps go first, so that the focus starts on a useful one.
-    final lights = [...hub.lights.where((l) => l.reachable), ...hub.lights.where((l) => !l.reachable)];
+    final devices = hub.devices;
+    final isNew = hub.newDevices;
+    final focusId = devices.any((d) => d.id == _lastOpenId)
+        ? _lastOpenId
+        : (devices.where((d) => d.available).firstOrNull ?? devices.firstOrNull)?.id;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
           child: ListView(
             padding: EdgeInsets.zero,
+            // The remote can only reach what is built.
+            cacheExtent: 2000,
             children: [
-              for (final (i, light) in lights.indexed) ...[
-                Padding(
-                  key: ValueKey(light.id),
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _LightRow(
-                    hub: hub,
-                    light: light,
-                    texts: texts,
-                    autofocus: i == 0 && !lights.any((l) => l.id == _lastLampId),
-                  ),
-                ),
-                if (light.features != null && light.reachable)
+              for (final (i, device) in devices.indexed) ...[
+                if (device.room.isNotEmpty && (i == 0 || devices[i - 1].room != device.room))
                   Padding(
-                    key: ValueKey('more_${light.id}'),
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _PanelButton(
-                      label: texts.more,
-                      height: 38,
-                      autofocus: light.id == _lastLampId,
-                      onPressed: () => _openLamp(light.id),
+                    padding: EdgeInsets.only(top: i == 0 ? 0 : 8, bottom: 6, left: 2),
+                    child: Text(
+                      device.room == 'Otros' ? texts.others : device.room,
+                      style: const TextStyle(color: _accent, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
+                ..._device(device, texts, focused: device.id == focusId, isNew: isNew.contains(device.id)),
               ],
             ],
           ),
         ),
         const SizedBox(height: 10),
         Text(
-          hub.failed ? texts.failed : texts.help,
+          hub.failed ? (hub.failure.isEmpty ? texts.failed : hub.failure) : _help ?? '',
           textAlign: TextAlign.center,
-          style: TextStyle(color: hub.failed ? _accent : _muted, fontSize: 14),
+          style: TextStyle(color: hub.failed ? _accent : _muted, fontSize: 13),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         _PanelButton(key: const ValueKey('all_off'), label: texts.allOff, onPressed: hub.turnAllOff),
       ],
     );
+  }
+
+  List<Widget> _device(HubDevice device, LightsTexts texts, {required bool focused, required bool isNew}) {
+    final light = device.light;
+    if (light == null) {
+      return [
+        Padding(
+          key: ValueKey(device.id),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _DeviceRow(
+            device: device,
+            state: isNew
+                ? texts.newDevice
+                : device.available
+                ? device.summary
+                : (hub.locating ? texts.locating : texts.unreachable),
+            autofocus: focused,
+            onFocus: () => setState(() => _help = texts.helpDevice),
+            onPressed: () => _open(device.id),
+          ),
+        ),
+      ];
+    }
+    final hasMore = light.features != null && light.reachable;
+    return [
+      Padding(
+        key: ValueKey(device.id),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: _LightRow(
+          hub: hub,
+          light: light,
+          texts: texts,
+          isNew: isNew,
+          autofocus: focused && !(hasMore && device.id == _lastOpenId),
+          onFocus: () => setState(() => _help = texts.helpLight),
+        ),
+      ),
+      if (hasMore)
+        Padding(
+          key: ValueKey('more_${device.id}'),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _PanelButton(
+            label: texts.more,
+            height: 34,
+            autofocus: device.id == _lastOpenId,
+            onPressed: () => _open(device.id),
+          ),
+        ),
+    ];
   }
 }
 
@@ -255,8 +304,17 @@ class _LightRow extends StatefulWidget {
   final HubLight light;
   final LightsTexts texts;
   final bool autofocus;
+  final bool isNew;
+  final VoidCallback onFocus;
 
-  const _LightRow({required this.hub, required this.light, required this.texts, required this.autofocus});
+  const _LightRow({
+    required this.hub,
+    required this.light,
+    required this.texts,
+    required this.autofocus,
+    required this.isNew,
+    required this.onFocus,
+  });
 
   @override
   State<_LightRow> createState() => _LightRowState();
@@ -282,7 +340,9 @@ class _LightRowState extends State<_LightRow> {
   Widget build(BuildContext context) {
     final light = widget.light;
     final on = light.on == true;
-    final state = !light.reachable
+    final state = widget.isNew
+        ? widget.texts.newDevice
+        : !light.reachable
         ? (widget.hub.locating ? widget.texts.locating : widget.texts.unreachable)
         : on
         ? '${light.brightness}%'
@@ -296,7 +356,9 @@ class _LightRowState extends State<_LightRow> {
         onKeyEvent: _onKey,
         onFocusChange: (focused) {
           setState(() => _focused = focused);
-          if (focused) Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 150));
+          if (!focused) return;
+          widget.onFocus();
+          Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 150));
         },
         child: GestureDetector(
           onTap: () => widget.hub.toggle(light),
@@ -343,6 +405,95 @@ class _LightRowState extends State<_LightRow> {
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeviceRow extends StatefulWidget {
+  final HubDevice device;
+  final String state;
+  final bool autofocus;
+  final VoidCallback onFocus;
+  final VoidCallback onPressed;
+
+  const _DeviceRow({
+    required this.device,
+    required this.state,
+    required this.autofocus,
+    required this.onFocus,
+    required this.onPressed,
+  });
+
+  @override
+  State<_DeviceRow> createState() => _DeviceRowState();
+}
+
+class _DeviceRowState extends State<_DeviceRow> {
+  static const _icons = {
+    'tv': Icons.tv,
+    'vacuum': Icons.cleaning_services_outlined,
+    'camera': Icons.videocam_outlined,
+    'hub': Icons.hub_outlined,
+    'speaker': Icons.speaker_outlined,
+    'bell': Icons.notifications_none,
+    'person': Icons.person_outline,
+  };
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final device = widget.device;
+    return Semantics(
+      button: true,
+      label: '${device.name}, ${widget.state}',
+      excludeSemantics: true,
+      child: Focus(
+        autofocus: widget.autofocus,
+        onFocusChange: (focused) {
+          setState(() => _focused = focused);
+          if (!focused) return;
+          widget.onFocus();
+          Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 150));
+        },
+        onKeyEvent: (_, event) {
+          if (!_isSelect(event.logicalKey)) return KeyEventResult.ignored;
+          if (event is KeyDownEvent) widget.onPressed();
+          return KeyEventResult.handled;
+        },
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
+            decoration: BoxDecoration(
+              color: _rowOff,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _focused ? _light : Colors.transparent, width: 2.5),
+            ),
+            child: Row(
+              children: [
+                Icon(_icons[device.icon] ?? Icons.devices_other, size: 20, color: device.available ? _accent : _muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    device.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: device.available ? _light : _muted,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(widget.state, style: const TextStyle(color: _muted, fontSize: 14)),
+                const Icon(Icons.chevron_right, size: 18, color: _muted),
               ],
             ),
           ),
