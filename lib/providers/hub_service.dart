@@ -72,6 +72,7 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   bool _connected = false;
   bool _loading = false;
   bool _failed = false;
+  bool _locating = false;
   bool _panelOpen = false;
   bool _disposed = false;
   DateTime? _lastSearch;
@@ -90,6 +91,9 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   bool get connected => _connected;
   bool get loading => _loading;
 
+  /// Whether the hub is looking for the lamps that do not answer.
+  bool get locating => _locating;
+
   /// Whether the last command was not carried out.
   bool get failed => _failed;
   int get lightsOn => _lights.where((l) => l.on == true).length;
@@ -97,7 +101,29 @@ class HubService extends ChangeNotifier with WidgetsBindingObserver {
   void openPanel() {
     _panelOpen = true;
     _failed = false;
-    refresh(searchNow: true);
+    unawaited(_openPanel());
+  }
+
+  Future<void> _openPanel() async {
+    await refresh(searchNow: true);
+    await locate();
+  }
+
+  /// The router changes the addresses of the lamps now and then. The hub finds
+  /// them by itself after a while; this asks it to do so right away.
+  Future<void> locate() async {
+    final uri = _uri('/api/devices/locate');
+    if (_locating || !_connected || uri == null || _lights.every((l) => l.reachable)) return;
+    _locating = true;
+    _notify();
+    try {
+      await _client.post(uri).timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('Lamps not located: $e');
+    }
+    await refresh();
+    _locating = false;
+    _notify();
   }
 
   void closePanel() {

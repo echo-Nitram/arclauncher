@@ -22,6 +22,8 @@ class _FakeHub {
   final List<String> hosts = [];
   bool up = true;
   bool rejects = false;
+  bool movedLamp = false;
+  int searches = 0;
 
   late final client = MockClient((request) async {
     hosts.add(request.url.host);
@@ -41,6 +43,12 @@ class _FakeHub {
       );
     }
     final parts = request.url.pathSegments;
+    if (parts.last == 'locate') {
+      searches++;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (movedLamp) lamps['a']!.addAll({'on': true, 'brightness': 70, 'error': null});
+      return http.Response('{"ok":true}', 200);
+    }
     commands.add('${parts[2]} ${parts[3]} ${request.body}');
     if (rejects) return http.Response('', 500);
     final body = jsonDecode(request.body) as Map;
@@ -177,6 +185,27 @@ void main() {
       expect(fake.commands.skip(2), ['b power {"on":false}', 'c power {"on":false}']);
       expect(find.text('Not reachable'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      hub.dispose();
+    });
+
+    testWidgets('looks for the missing lamps when it opens', (tester) async {
+      final fake = _FakeHub()..movedLamp = true;
+      final hub = await connect(tester, fake);
+      await pumpPanel(tester, hub);
+      hub.openPanel();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Searching…'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('70%'), findsOneWidget);
+      expect(find.text('Searching…'), findsNothing);
+
+      // Nothing else is missing.
+      hub.openPanel();
+      await tester.pump(const Duration(seconds: 4));
+      expect(fake.searches, 1);
       hub.dispose();
     });
 

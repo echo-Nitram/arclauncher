@@ -42,6 +42,7 @@ class LightsTexts {
   String get title => _es ? 'Luces' : 'Lights';
   String get off => _es ? 'Apagada' : 'Off';
   String get unreachable => _es ? 'Sin conexión' : 'Not reachable';
+  String get locating => _es ? 'Buscando…' : 'Searching…';
   String get allOff => _es ? 'Apagar todas' : 'Turn all off';
   String get searching => _es ? 'Buscando tu hub…' : 'Looking for your hub…';
   String get retry => _es ? 'Buscar de nuevo' : 'Search again';
@@ -229,7 +230,7 @@ class _LightRowState extends State<_LightRow> {
     final light = widget.light;
     final on = light.on == true;
     final state = !light.reachable
-        ? widget.texts.unreachable
+        ? (widget.hub.locating ? widget.texts.locating : widget.texts.unreachable)
         : on
         ? '${light.brightness}%'
         : widget.texts.off;
